@@ -44,6 +44,12 @@ PERMISOS = {
  'informes':'Informes', 'ingenieria':'Ingeniería', 'maestros':'Maestros', 'clientes':'Clientes y contactos', 'planificacion':'Planificación', 'produccion':'Control de producción (jefaturas)', 'usuarios':'Administración de usuarios', 'entregas':'Control de entregas'
 }
 
+SUPERVISOR_PERMISOS = ('ingreso','diagnostico','planificacion','produccion')
+
+def permisos_formulario(form):
+    permitidos = SUPERVISOR_PERMISOS if form.get('rol') == 'Supervisor de Producción' else PERMISOS
+    return [p for p in permitidos if p in form.getlist('permisos')]
+
 class Usuario(db.Model):
     id=db.Column(db.Integer, primary_key=True); username=db.Column(db.String(60), unique=True, nullable=False)
     nombre=db.Column(db.String(120), nullable=False); cargo=db.Column(db.String(100)); rut=db.Column(db.String(20)); email=db.Column(db.String(140)); sigla=db.Column(db.String(10), unique=True); color=db.Column(db.String(20), unique=True); password_hash=db.Column(db.String(255), nullable=False)
@@ -57,13 +63,16 @@ class Usuario(db.Model):
     @property
     def permisos(self):
         if self.es_admin: return list(PERMISOS.keys())
-        if (self.rol or '').strip().casefold()=='supervisor de producción': return ['ingreso','diagnostico','planificacion','produccion']
-        try: return json.loads(self.permisos_json or '[]')
-        except: return []
+        try:
+            valores = json.loads(self.permisos_json or '[]')
+            if not isinstance(valores, list): return []
+            permitidos = SUPERVISOR_PERMISOS if (self.rol or '').strip().casefold()=='supervisor de producción' else PERMISOS
+            return [p for p in valores if isinstance(p, str) and (p in permitidos or (permitidos is PERMISOS and p=='administracion'))]
+        except (ValueError, TypeError): return []
     def puede(self,p):
         # Compatibilidad con permisos de versiones anteriores.
         if self.es_admin: return True
-        if (self.rol or '').strip().casefold()=='supervisor de producción': return p in ('ingreso','diagnostico','planificacion','produccion')
+        if (self.rol or '').strip().casefold()=='supervisor de producción': return p in self.permisos
         permisos=set(self.permisos)
         aliases={'usuarios':{'administracion'}, 'clientes':{'maestros'}, 'entregas':{'despacho','administracion'}}
         return p in permisos or bool(aliases.get(p,set()) & permisos)
@@ -427,6 +436,10 @@ def supervisores_rutas_seguras():
     endpoint=request.endpoint or ''
     permitidos=SUPERVISOR_GET if request.method in ('GET','HEAD') else SUPERVISOR_POST
     if endpoint not in permitidos: abort(403)
+    u=usuario_actual()
+    if endpoint in ('nueva_ot','componentes_modelo') and not u.puede('ingreso'): abort(403)
+    if endpoint.startswith(('diagnostico','salida_')) or endpoint=='informes_salida_lista':
+        if not u.puede('diagnostico'): abort(403)
     # La OT es de solo lectura; la recepción se realiza mediante Nueva OT.
     if endpoint=='ver_ot' and request.method!='GET': abort(403)
 
@@ -755,7 +768,7 @@ def usuario_nuevo():
         sigla=request.form.get('sigla','').strip().upper() or None; color=request.form.get('color','').strip() or None
         if sigla and Usuario.query.filter_by(sigla=sigla).first(): flash('La sigla ya está asignada a otro usuario.'); return render_template('usuario_form.html',permisos=PERMISOS,usuario=None)
         if color and Usuario.query.filter_by(color=color).first(): flash('El color ya está asignado a otro usuario.'); return render_template('usuario_form.html',permisos=PERMISOS,usuario=None)
-        u=Usuario(username=username,nombre=request.form['nombre'].strip(),cargo=request.form.get('cargo','').strip(),rut=request.form.get('rut','').strip(),email=request.form.get('email','').strip(),sigla=sigla,color=color,rol=request.form.get('rol','Usuario'),permisos_json=json.dumps(['ingreso','diagnostico','planificacion','produccion'] if request.form.get('rol')=='Supervisor de Producción' else request.form.getlist('permisos')),disponible_planificacion=('disponible_planificacion' in request.form)); u.set_password(request.form['password'])
+        u=Usuario(username=username,nombre=request.form['nombre'].strip(),cargo=request.form.get('cargo','').strip(),rut=request.form.get('rut','').strip(),email=request.form.get('correo_contacto_usuario','').strip(),sigla=sigla,color=color,rol=request.form.get('rol','Usuario'),permisos_json=json.dumps(permisos_formulario(request.form)),disponible_planificacion=('disponible_planificacion' in request.form)); u.set_password(request.form['password'])
         ing_guardar_perfil_usuario(u,request.form); db.session.add(u); db.session.commit(); audit('Usuario creado',u.username); flash('Usuario creado correctamente.'); return redirect(url_for('usuarios'))
     return render_template('usuario_form.html',permisos=PERMISOS,usuario=None)
 
@@ -767,7 +780,7 @@ def usuario_editar(uid):
         sigla=request.form.get('sigla','').strip().upper() or None; color=request.form.get('color','').strip() or None
         if sigla and Usuario.query.filter(Usuario.sigla==sigla,Usuario.id!=u.id).first(): flash('La sigla ya está asignada a otro usuario.'); return render_template('usuario_form.html',permisos=PERMISOS,usuario=u)
         if color and Usuario.query.filter(Usuario.color==color,Usuario.id!=u.id).first(): flash('El color ya está asignado a otro usuario.'); return render_template('usuario_form.html',permisos=PERMISOS,usuario=u)
-        u.nombre=request.form['nombre'].strip(); u.cargo=request.form.get('cargo','').strip(); u.rut=request.form.get('rut','').strip(); u.email=request.form.get('email','').strip(); u.sigla=sigla; u.color=color; u.rol=request.form.get('rol','Usuario'); u.permisos_json=json.dumps(['ingreso','diagnostico','planificacion','produccion'] if request.form.get('rol')=='Supervisor de Producción' else request.form.getlist('permisos')); u.disponible_planificacion=('disponible_planificacion' in request.form)
+        u.nombre=request.form['nombre'].strip(); u.cargo=request.form.get('cargo','').strip(); u.rut=request.form.get('rut','').strip(); u.email=request.form.get('correo_contacto_usuario',u.email or '').strip(); u.sigla=sigla; u.color=color; u.rol=request.form.get('rol','Usuario'); u.permisos_json=json.dumps(permisos_formulario(request.form)); u.disponible_planificacion=('disponible_planificacion' in request.form)
         ing_guardar_perfil_usuario(u,request.form)
         if request.form.get('password'): u.set_password(request.form['password'])
         db.session.commit(); audit('Usuario modificado',u.username); flash('Usuario actualizado.'); return redirect(url_for('usuarios'))

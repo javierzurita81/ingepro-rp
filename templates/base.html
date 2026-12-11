@@ -30,11 +30,13 @@
       </div>
       <div class="rp-subpanel rp-subpanel-buttons" data-rp-panel="ingenieria" hidden>
         {% if usuario_actual.puede('ingenieria') %}<a href="{{url_for('ingenieria_lista')}}">Informes de Ingeniería</a>{% endif %}
+        {% if usuario_actual.puede('cotizaciones') %}<a href="{{url_for('fab_cotizaciones')}}">Cotización de componentes nuevos</a>{% endif %}
         {% if usuario_actual.es_admin %}<a href="{{url_for('fabricacion_maestro')}}">Maestro de fabricación</a><a href="{{url_for('fabricacion_tarifario')}}">Tarifario de fabricación</a>{% endif %}
       </div>
       <div class="rp-subpanel rp-subpanel-buttons" data-rp-panel="comercial" hidden>
         {% if usuario_actual.puede('clientes') %}<a href="{{url_for('clientes')}}">Clientes</a>{% endif %}
         {% if usuario_actual.puede('cotizaciones') %}<a href="{{url_for('cotizaciones')}}">Cotizaciones</a>{% endif %}
+        {% if usuario_actual.puede('cotizaciones') and not usuario_actual.puede('ingenieria') %}<a href="{{url_for('fab_cotizaciones')}}">Cotización de componentes nuevos</a>{% endif %}
       </div>
       <div class="rp-subpanel rp-subpanel-buttons" data-rp-panel="administracion" hidden>
         {% if usuario_actual.puede('entregas') %}<a href="{{url_for('control_entregas')}}">Control de Entregas</a>{% endif %}

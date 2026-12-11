@@ -7,7 +7,7 @@ from flask import request, render_template, redirect, url_for, flash, abort, ses
 from sqlalchemy.exc import IntegrityError
 
 PLATAFORMAS = ['ARTIKOS','SAP ARIBA','WHEREX','QUADREM','QMARKET','SENEGOCIA','UNILINK','MERCADO PÚBLICO','ICONSTRUYE','GCMS','PORTAL CODELCO','CORREO ELECTRÓNICO','SOLICITUD DIRECTA','OTRO']
-ESTADOS = ['Cotizada','Enviada','Aprobada','Rechazada','Con OT de fabricación','En ejecución','Despachada','Recibida']
+ESTADOS = ['Cotizada','Enviada','En espera','Aprobada','Rechazada','Con OT de fabricación','OTF creada','En planificación','Planificada','OTF terminada','En ejecución','Despachada','Recibida']
 
 def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Tarifa):
     class Plataforma(db.Model):
@@ -65,6 +65,7 @@ def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Tari
         anterior = db.Column(db.String(40))
         estado = db.Column(db.String(40), nullable=False)
         detalle = db.Column(db.Text)
+    from fabricacion_otf import instalar as instalar_otf
     def acceso(admin=False):
         u = usuario_actual()
         if not u or not (u.es_admin or (not admin and u.puede('cotizaciones'))): abort(403)
@@ -92,6 +93,7 @@ def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Tari
         return salida
     def evento(c,u,anterior,detalle):
         db.session.add(Evento(cot_id=c.id,fecha=datetime.now(timezone.utc),usuario=u.nombre,anterior=anterior,estado=c.estado,detalle=detalle))
+    instalar_otf(app,db,login_required,usuario_actual,Cot,LineaFabCot,evento)
     @app.route('/ingenieria/fabricacion/cotizaciones',methods=['GET','POST'])
     @login_required
     def fab_cotizaciones():
@@ -139,20 +141,26 @@ def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Tari
         if not c: abort(404)
         if request.method=='POST':
             try:
+                otf=app.extensions['fab_otf']
+                if request.form.get('accion')=='crear_otf':
+                    if not u.es_admin: abort(403)
+                    otf['crear'](c,u); db.session.commit(); flash('OTF creadas.'); return redirect(url_for('fab_cot_ver',ident=ident))
+                if otf['existe'](c): raise ValueError('El seguimiento se gestiona desde las OTF.')
                 estado=campo('estado',40); anterior=c.estado
+                if estado not in ('Cotizada','Enviada','En espera','Aprobada','Rechazada'): raise ValueError('Use el módulo OTF para avanzar.')
                 if estado not in ESTADOS: raise ValueError('Estado inválido.')
                 if not u.es_admin and (estado!=anterior and (estado not in ('Cotizada','Enviada') or anterior not in ('Cotizada','Enviada'))): abort(403)
                 if not u.es_admin and anterior not in ('Cotizada','Enviada'): abort(403)
                 if u.es_admin:
                     for k in ('oc','ot','guia','receptor','motivo','seguimiento'): setattr(c,k,campo(k,5000 if k in ('motivo','seguimiento') else 140 if k=='receptor' else 180))
                     c.despacho=dia('despacho'); c.recepcion=dia('recepcion')
-                if estado in ESTADOS[4:] and not c.ot: raise ValueError('Ingrese OT de fabricación.')
-                if estado in ESTADOS[6:] and (not c.guia or not c.despacho): raise ValueError('Ingrese guía y fecha de despacho.')
+                if estado in ('Con OT de fabricación','En ejecución','Despachada','Recibida') and not c.ot: raise ValueError('Ingrese OT de fabricación.')
+                if estado in ('Despachada','Recibida') and (not c.guia or not c.despacho): raise ValueError('Ingrese guía y fecha de despacho.')
                 if estado=='Recibida' and (not c.recepcion or c.recepcion<c.despacho): raise ValueError('Ingrese fecha de recepción válida.')
                 c.estado=estado; evento(c,u,anterior,' | '.join(str(x or '') for x in (c.oc,c.ot,c.guia,c.seguimiento))); db.session.commit(); flash('Seguimiento guardado.')
             except (ValueError,IntegrityError) as e: db.session.rollback(); flash(str(e) if isinstance(e,ValueError) else 'No se pudo guardar.')
             return redirect(url_for('fab_cot_ver',ident=ident))
-        return vista(modo='ver',c=c,admin=u.es_admin,eventos=Evento.query.filter_by(cot_id=ident).order_by(Evento.id.desc()).all())
+        return vista(modo='ver',c=c,admin=u.es_admin,tiene_otf=app.extensions['fab_otf']['existe'](c),partidas=app.extensions['fab_otf']['partidas'](c),eventos=Evento.query.filter_by(cot_id=ident).order_by(Evento.id.desc()).all())
     @app.route('/ingenieria/fabricacion/cotizaciones/<int:ident>/pdf')
     @login_required
     def fab_cot_pdf(ident):

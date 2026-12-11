@@ -2659,7 +2659,7 @@ def operarios_planificables():
 def horas_ocupadas(usuario_id, dia, excluir_id=None):
     q=PlanActividad.query.filter(PlanActividad.usuario_id==usuario_id, PlanActividad.fecha_inicio<=dia, PlanActividad.fecha_fin>=dia)
     if excluir_id: q=q.filter(PlanActividad.id!=excluir_id)
-    return sum(a.horas_dia or 0 for a in q.all() if a.estado!='Terminada')
+    return sum(a.horas_dia or 0 for a in q.all() if a.estado!='Terminada') + app.extensions['fab_otf']['ocupadas'](usuario_id,dia)
 
 def limite_horas_dia(dia):
     """Jornada ordinaria: lunes y martes 9h; miércoles a viernes 8h.
@@ -2675,6 +2675,8 @@ app.jinja_env.globals['fecha_dia'] = date
 def validar_cupo(usuario, fi, ff, horas, excluir_id=None):
     if not usuario or not usuario.activo or not usuario.disponible_planificacion: return 'Seleccione un trabajador operativo habilitado.'
     if ff<fi or horas<=0: return 'Verifique las fechas y horas de la actividad.'
+    if db.engine.dialect.name=='postgresql':
+        db.session.execute(db.text('SELECT pg_advisory_xact_lock(815, :uid)'), {'uid':usuario.id})
     dia=fi
     while dia<=ff:
         libres=max(0,limite_horas_dia(dia)-horas_ocupadas(usuario.id,dia,excluir_id))
@@ -2914,7 +2916,7 @@ def planificacion_gantt():
         return {'id':a.id,'worker':a.usuario_id,'start':a.fecha_inicio.isoformat(),'end':a.fecha_fin.isoformat(),'hours':a.horas_dia,'sigla':a.responsable.sigla if a.responsable else '?','liberada':bool(PlanLiberacion.query.filter_by(asignacion_id=a.id,consumido_fecha=None).first())}
     data=[{'id':o['id'],'numero':o['numero'],'components':[{'id':c['id'],'nombre':c['nombre'],'tasks':[{'name':e['nombre'],'rep':e['rep_id'],'assignments':[ajson(a) for a in e['actividades']],'no_aplica':e.get('no_aplica',False)} for e in c['etapas']]} for c in o['componentes']]} for o in lista]
     workers=[{'id':u.id,'name':u.nombre,'sigla':u.sigla or u.nombre[:2],'color':(u.color or '#64748b')} for u in trabajadores]
-    return render_template('planificacion_gantt.html',gantt_data=data,gantt_workers=workers,mes=mes,anio=anio)
+    return render_template('planificacion_gantt.html',gantt_data=data+app.extensions['fab_otf']['gantt'](),gantt_workers=workers,mes=mes,anio=anio)
 
 
 @app.route('/planificacion/gantt/pdf/<tipo>')
@@ -3879,6 +3881,9 @@ def ing_migracion_v781():
 from fabricacion import instalar as instalar_fabricacion
 instalar_fabricacion(app, db, login_required, usuario_actual)
 
+app.extensions['fab_otf_plan']={'usuario':lambda uid: db.session.get(Usuario,uid) if uid else None,'validar':validar_cupo,'workers':operarios_planificables}
+SUPERVISOR_GET.update({'fab_otf_lista','fab_otf_ver'})
+SUPERVISOR_POST.add('fab_otf_ver')
 with app.app_context(): db.create_all(); asegurar_columnas(); ing_migracion_v781(); seed_maestros()
 
 # ======================= INGENIERÍA V7.80 =======================

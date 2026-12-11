@@ -3876,6 +3876,9 @@ def ing_migracion_v781():
         AND (ing_certificacion IS NULL OR ing_certificacion='3894-2026')"""))
     db.session.commit()
 
+from fabricacion import instalar as instalar_fabricacion
+instalar_fabricacion(app, db, login_required, usuario_actual)
+
 with app.app_context(): db.create_all(); asegurar_columnas(); ing_migracion_v781(); seed_maestros()
 
 # ======================= INGENIERÍA V7.80 =======================

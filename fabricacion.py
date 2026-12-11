@@ -1,0 +1,72 @@
+from flask import request, render_template, redirect, url_for, flash, abort, session
+from sqlalchemy.exc import IntegrityError
+import secrets
+
+
+def instalar(app, db, login_required, usuario_actual):
+    class Catalogo(db.Model):
+        __tablename__ = 'fab_catalogo'
+        id = db.Column(db.Integer, primary_key=True)
+        tipo = db.Column(db.String(20), nullable=False)
+        nombre = db.Column(db.String(120), nullable=False)
+        marca = db.Column(db.Integer, nullable=False, default=0)
+        __table_args__ = (db.UniqueConstraint('tipo','nombre','marca'),)
+
+    class Componente(db.Model):
+        __tablename__ = 'fab_componente'
+        id = db.Column(db.Integer, primary_key=True)
+        tipo = db.Column(db.Integer, db.ForeignKey('fab_catalogo.id'), nullable=False)
+        marca = db.Column(db.Integer, db.ForeignKey('fab_catalogo.id'), nullable=False)
+        modelo = db.Column(db.Integer, db.ForeignKey('fab_catalogo.id'), nullable=False)
+        material = db.Column(db.Integer, db.ForeignKey('fab_catalogo.id'), nullable=False)
+        version = db.Column(db.Integer, db.ForeignKey('fab_catalogo.id'), nullable=False)
+        __table_args__ = (db.UniqueConstraint('tipo','marca','modelo','material','version'),)
+
+    campos = {'tipo':'Componentes','marca':'Marcas','modelo':'Modelos','material':'Materiales','version':'Versiones'}
+    inicial = {'tipo':['EJE','CAMISA','ENGRANAJE','SELLO LABERINTO','ESTRUCTURA'], 'material':['AISI 304','AISI 316','AISI 316L','DUPLEX 2205','HASTELLOY C-276','AISI 4140','AISI 4340','AISI 1045','AISI 420','SAE 660','ASTM A36']}
+
+    @app.route('/ingenieria/fabricacion', methods=['GET','POST'])
+    @login_required
+    def fabricacion_maestro():
+        if not usuario_actual().es_admin: abort(403)
+        if request.method == 'POST':
+            if not secrets.compare_digest(session.get('fab_csrf',''), request.form.get('csrf','')) or not session.get('fab_csrf'): abort(403)
+            try:
+                accion = request.form.get('accion')
+                if accion == 'inicializar':
+                    for tipo, nombres in inicial.items():
+                        for nombre in nombres:
+                            if not Catalogo.query.filter_by(tipo=tipo,nombre=nombre,marca=0).first(): db.session.add(Catalogo(tipo=tipo,nombre=nombre,marca=0))
+                elif accion == 'catalogo':
+                    tipo = request.form.get('tipo'); nombre = ' '.join(request.form.get('nombre','').upper().split())
+                    if tipo not in campos or not nombre or len(nombre)>120: raise ValueError()
+                    marca = int(request.form.get('marca') or 0) if tipo=='modelo' else 0
+                    if tipo=='modelo' and not Catalogo.query.filter_by(id=marca,tipo='marca').first(): raise ValueError()
+                    ident = request.form.get('id',type=int)
+                    if ident:
+                        obj = Catalogo.query.filter_by(id=ident,tipo=tipo).first()
+                        if not obj or obj.marca != marca: raise ValueError()
+                        obj.nombre = nombre
+                    else: db.session.add(Catalogo(tipo=tipo,nombre=nombre,marca=marca))
+                elif accion == 'componente':
+                    vals = {k:request.form.get(k,type=int) for k in campos}
+                    for k,v in vals.items():
+                        obj = Catalogo.query.filter_by(id=v,tipo=k).first()
+                        if not obj or (k=='modelo' and obj.marca!=vals['marca']): raise ValueError()
+                    ident = request.form.get('id',type=int)
+                    if ident:
+                        obj = db.session.get(Componente,ident)
+                        if not obj: raise ValueError()
+                        for k,v in vals.items(): setattr(obj,k,v)
+                    else: db.session.add(Componente(**vals))
+                else: raise ValueError()
+                db.session.commit(); flash('REGISTRO GUARDADO.')
+            except (ValueError, IntegrityError):
+                db.session.rollback(); flash('REGISTRO DUPLICADO O DATOS NO VÁLIDOS.')
+            return redirect(url_for('fabricacion_maestro'))
+        session.setdefault('fab_csrf',secrets.token_hex(32))
+        grupos = {k:Catalogo.query.filter_by(tipo=k).order_by(Catalogo.nombre).all() for k in campos}
+        nombres = {x.id:x.nombre for g in grupos.values() for x in g}
+        buscar = request.args.get('buscar','').strip().upper()
+        registros = [r for r in Componente.query.order_by(Componente.id.desc()).all() if all(p in ' '.join(nombres.get(getattr(r,k),'') for k in campos) for p in buscar.split())]
+        return render_template('fabricacion.html',campos=campos,grupos=grupos,nombres=nombres,registros=registros,buscar=buscar,csrf=session['fab_csrf'],inicializado=bool(grupos['tipo'] or grupos['material']))

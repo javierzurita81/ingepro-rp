@@ -68,5 +68,8 @@ def instalar(app, db, login_required, usuario_actual):
         grupos = {k:Catalogo.query.filter_by(tipo=k).order_by(Catalogo.nombre).all() for k in campos}
         nombres = {x.id:x.nombre for g in grupos.values() for x in g}
         buscar = request.args.get('buscar','').strip().upper()
-        registros = [r for r in Componente.query.order_by(Componente.id.desc()).all() if all(p in ' '.join(nombres.get(getattr(r,k),'') for k in campos) for p in buscar.split())]
-        return render_template('fabricacion.html',campos=campos,grupos=grupos,nombres=nombres,registros=registros,buscar=buscar,csrf=session['fab_csrf'],inicializado=bool(grupos['tipo'] or grupos['material']))
+        def codigo(r):
+            return ''.join(''.join(x.split()) for x in (nombres.get(r.tipo,'')[:1], nombres.get(r.marca,'')[:2], nombres.get(r.modelo,''), nombres.get(r.material,'')))
+        registros = [r for r in Componente.query.order_by(Componente.id.desc()).all() if all(p in (' '.join(nombres.get(getattr(r,k),'') for k in campos) + ' ' + codigo(r)) for p in buscar.split())]
+        codigos = {r.id:codigo(r) for r in registros}
+        return render_template('fabricacion.html',campos=campos,grupos=grupos,nombres=nombres,registros=registros,codigos=codigos,buscar=buscar,csrf=session['fab_csrf'],inicializado=bool(grupos['tipo'] or grupos['material']))

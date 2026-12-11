@@ -73,3 +73,70 @@ def instalar(app, db, login_required, usuario_actual):
         registros = [r for r in Componente.query.order_by(Componente.id.desc()).all() if all(p in (' '.join(nombres.get(getattr(r,k),'') for k in campos) + ' ' + codigo(r)) for p in buscar.split())]
         codigos = {r.id:codigo(r) for r in registros}
         return render_template('fabricacion.html',campos=campos,grupos=grupos,nombres=nombres,registros=registros,codigos=codigos,buscar=buscar,csrf=session['fab_csrf'],inicializado=bool(grupos['tipo'] or grupos['material']))
+
+    # V8.13: tablas independientes; el maestro existente permanece intacto.
+    class Tarifa(db.Model):
+        __tablename__ = 'fab_tarifa'
+        componente_id = db.Column(db.Integer, db.ForeignKey('fab_componente.id'), primary_key=True)
+        precio = db.Column(db.BigInteger, nullable=False)
+        anterior = db.Column(db.BigInteger)
+        actualizado = db.Column(db.DateTime(timezone=True), nullable=False)
+        usuario_id = db.Column(db.Integer, nullable=False)
+
+    class HistorialTarifa(db.Model):
+        __tablename__ = 'fab_tarifa_historial'
+        id = db.Column(db.Integer, primary_key=True)
+        componente_id = db.Column(db.Integer, db.ForeignKey('fab_componente.id'), nullable=False)
+        anterior = db.Column(db.BigInteger)
+        precio = db.Column(db.BigInteger, nullable=False)
+        fecha = db.Column(db.DateTime(timezone=True), nullable=False)
+        usuario_id = db.Column(db.Integer, nullable=False)
+
+    @app.route('/ingenieria/fabricacion/tarifario', methods=['GET','POST'])
+    @login_required
+    def fabricacion_tarifario():
+        from datetime import datetime, timezone
+        from flask import make_response
+        u = usuario_actual()
+        if not u or not u.es_admin: abort(403)
+        if request.method == 'POST':
+            if not session.get('fab_csrf') or not secrets.compare_digest(session['fab_csrf'], request.form.get('csrf','')): abort(403)
+            try:
+                ident = request.form.get('id', type=int)
+                raw = request.form.get('precio','').strip()
+                if not raw.isascii() or not raw.isdecimal() or len(raw)>12: raise ValueError()
+                precio = int(raw)
+                # Serializa cambios de precio del mismo componente, incluso el primer ingreso.
+                componente = Componente.query.filter_by(id=ident).with_for_update().first()
+                if not componente: raise ValueError()
+                tarifa = db.session.get(Tarifa, ident)
+                anterior = tarifa.precio if tarifa else None
+                if anterior != precio:
+                    ahora = datetime.now(timezone.utc)
+                    if tarifa is None:
+                        tarifa = Tarifa(componente_id=ident)
+                        db.session.add(tarifa)
+                    tarifa.precio = precio
+                    tarifa.anterior = anterior
+                    tarifa.actualizado = ahora
+                    tarifa.usuario_id = u.id
+                    db.session.add(HistorialTarifa(componente_id=ident, anterior=anterior, precio=precio, fecha=ahora, usuario_id=u.id))
+                db.session.commit()
+                flash('PRECIO GUARDADO.' if anterior != precio else 'PRECIO SIN CAMBIOS.')
+            except (ValueError, IntegrityError):
+                db.session.rollback()
+                flash('NO SE GUARDÓ: PRECIO O COMPONENTE NO VÁLIDO.')
+            return redirect(url_for('fabricacion_tarifario', buscar=request.form.get('buscar','')))
+        session.setdefault('fab_csrf', secrets.token_hex(32))
+        nombres = {x.id:x.nombre for x in Catalogo.query.all()}
+        tarifas = {t.componente_id:t for t in Tarifa.query.all()}
+        buscar = request.args.get('buscar','').strip().upper()
+        filas = []
+        for r in Componente.query.order_by(Componente.id.desc()).all():
+            codigo = ''.join(''.join(x.split()) for x in (nombres.get(r.tipo,'')[:1], nombres.get(r.marca,'')[:2], nombres.get(r.modelo,''), nombres.get(r.material,'')))
+            marca, modelo, version = (nombres.get(getattr(r,k),'') for k in ('marca','modelo','version'))
+            if not all(p in ' '.join((codigo,marca,modelo,version)) for p in buscar.split()): continue
+            filas.append(dict(id=r.id,codigo=codigo,marca=marca,modelo=modelo,version=version,tarifa=tarifas.get(r.id)))
+        respuesta = make_response(render_template('fabricacion_tarifario.html', filas=filas, buscar=buscar, csrf=session['fab_csrf']))
+        respuesta.headers['Cache-Control'] = 'no-store, private'
+        return respuesta

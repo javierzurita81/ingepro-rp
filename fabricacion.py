@@ -22,6 +22,12 @@ def instalar(app, db, login_required, usuario_actual):
         version = db.Column(db.Integer, db.ForeignKey('fab_catalogo.id'), nullable=False)
         __table_args__ = (db.UniqueConstraint('tipo','marca','modelo','material','version'),)
 
+    # Tabla complementaria: no altera las columnas ni los registros existentes.
+    class PlanoComponente(db.Model):
+        __tablename__ = 'fab_componente_plano'
+        componente_id = db.Column(db.Integer, db.ForeignKey('fab_componente.id'), primary_key=True)
+        numero = db.Column(db.String(120), nullable=False)
+
     campos = {'tipo':'Componentes','marca':'Marcas','modelo':'Modelos','material':'Materiales','version':'Versiones'}
     inicial = {'tipo':['EJE','CAMISA','ENGRANAJE','SELLO LABERINTO','ESTRUCTURA'], 'material':['AISI 304','AISI 316','AISI 316L','DUPLEX 2205','HASTELLOY C-276','AISI 4140','AISI 4340','AISI 1045','AISI 420','SAE 660','ASTM A36']}
 
@@ -58,7 +64,18 @@ def instalar(app, db, login_required, usuario_actual):
                         obj = db.session.get(Componente,ident)
                         if not obj: raise ValueError()
                         for k,v in vals.items(): setattr(obj,k,v)
-                    else: db.session.add(Componente(**vals))
+                    else:
+                        obj = Componente(**vals)
+                        db.session.add(obj)
+                        db.session.flush()
+                    if 'numero_plano' in request.form:
+                        numero = request.form.get('numero_plano','').strip().upper()
+                        if len(numero)>120: raise ValueError()
+                        plano = db.session.get(PlanoComponente,obj.id)
+                        if numero:
+                            if plano: plano.numero = numero
+                            else: db.session.add(PlanoComponente(componente_id=obj.id,numero=numero))
+                        elif plano: db.session.delete(plano)
                 else: raise ValueError()
                 db.session.commit(); flash('REGISTRO GUARDADO.')
             except (ValueError, IntegrityError):
@@ -70,9 +87,10 @@ def instalar(app, db, login_required, usuario_actual):
         buscar = request.args.get('buscar','').strip().upper()
         def codigo(r):
             return ''.join(''.join(x.split()) for x in (nombres.get(r.tipo,'')[:1], nombres.get(r.marca,'')[:2], nombres.get(r.modelo,''), nombres.get(r.material,'')))
-        registros = [r for r in Componente.query.order_by(Componente.id.desc()).all() if all(p in (' '.join(nombres.get(getattr(r,k),'') for k in campos) + ' ' + codigo(r)) for p in buscar.split())]
+        planos = {p.componente_id:p.numero for p in PlanoComponente.query.all()}
+        registros = [r for r in Componente.query.order_by(Componente.id.desc()).all() if all(p in (' '.join(nombres.get(getattr(r,k),'') for k in campos) + ' ' + codigo(r) + ' ' + planos.get(r.id,'')) for p in buscar.split())]
         codigos = {r.id:codigo(r) for r in registros}
-        return render_template('fabricacion.html',campos=campos,grupos=grupos,nombres=nombres,registros=registros,codigos=codigos,buscar=buscar,csrf=session['fab_csrf'],inicializado=bool(grupos['tipo'] or grupos['material']))
+        return render_template('fabricacion.html',campos=campos,grupos=grupos,nombres=nombres,registros=registros,codigos=codigos,planos=planos,buscar=buscar,csrf=session['fab_csrf'],inicializado=bool(grupos['tipo'] or grupos['material']))
 
     # V8.13: tablas independientes; el maestro existente permanece intacto.
     class Tarifa(db.Model):

@@ -140,3 +140,7 @@ def instalar(app, db, login_required, usuario_actual):
         respuesta = make_response(render_template('fabricacion_tarifario.html', filas=filas, buscar=buscar, csrf=session['fab_csrf']))
         respuesta.headers['Cache-Control'] = 'no-store, private'
         return respuesta
+
+    # V8.14: módulo independiente de cotizaciones nuevas.
+    from fabricacion_cotizacion import instalar as instalar_cotizaciones
+    instalar_cotizaciones(app, db, login_required, usuario_actual, Catalogo, Componente, Tarifa)

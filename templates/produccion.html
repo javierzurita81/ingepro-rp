@@ -22,7 +22,7 @@
 .prod-form{width:100%;padding-top:8px}.prod-form textarea{width:100%;max-width:700px;display:block;margin:8px 0}
 @media(max-width:700px){.prod-stage{align-items:flex-start}.prod-name{min-width:150px}.prod-group{padding:9px}.prod-component{padding:9px}}
 </style>
-<div class="prod-head"><small>INGEPRO · DIVISIÓN MAESTRANZA</small><h1>Control de Producción</h1><p>Reparaciones · {% if gerencia %}Gerencia{% else %}Jefatura directa{% endif %} · Término de etapas</p></div>
+{% if usuario_actual.es_admin or es_supervisor %}<p><a href="{{url_for('fab_otf_lista')}}">Control de producción — OTF</a></p>{% endif %}<div class="prod-head"><small>INGEPRO · DIVISIÓN MAESTRANZA</small><h1>Control de Producción</h1><p>Reparaciones · {% if gerencia %}Gerencia{% else %}Jefatura directa{% endif %} · Término de etapas</p></div>
 <form method="get" action="{{url_for('produccion')}}" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><input type="search" name="buscar" value="{{buscar}}" placeholder="Buscar OT, cliente o equipo" style="flex:1;min-width:180px"><button class="btn primary" type="submit">Buscar</button><a class="btn secondary" href="{{url_for('produccion')}}">Todas</a></form>
 <div class="prod-legend"><span><i class="prod-dot" style="background:#16834b"></i>Verde: en ejecución</span><span><i class="prod-dot" style="background:#c42e2e"></i>Rojo: no completada</span><span><i class="prod-dot" style="background:#89939c"></i>Gris: terminada</span><span><i class="prod-dot" style="background:#efb5b5"></i>S/P: sin planificar</span></div>
 {% for orden in ordenes %}

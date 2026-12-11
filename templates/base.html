@@ -21,7 +21,7 @@
       
       <div class="rp-subpanel rp-subpanel-buttons" data-rp-panel="ot" hidden>
         {% if usuario_actual.puede('ingreso') %}<a href="{{url_for('control_general_ot')}}">Visor de OT</a>{% endif %}
-        {% if usuario_actual.puede('planificacion') %}<a href="{{url_for('oti_lista')}}">OT Internas</a>{% endif %}
+        {% if usuario_actual.puede('planificacion') %}<a href="{{url_for('oti_lista')}}">OT Internas</a>{% if usuario_actual.es_admin or es_supervisor %}<a href="{{url_for('fab_otf_lista')}}">OT de fabricación</a>{% endif %}{% endif %}
       </div>
       <div class="rp-subpanel rp-subpanel-buttons" data-rp-panel="produccion" hidden>
         {% if usuario_actual.puede('maestros') %}<a href="{{url_for('maestros_equipos')}}">Equipos</a>{% endif %}

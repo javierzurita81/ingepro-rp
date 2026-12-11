@@ -30,6 +30,7 @@
       </div>
       <div class="rp-subpanel rp-subpanel-buttons" data-rp-panel="ingenieria" hidden>
         {% if usuario_actual.puede('ingenieria') %}<a href="{{url_for('ingenieria_lista')}}">Informes de Ingeniería</a>{% endif %}
+        {% if usuario_actual.es_admin %}<a href="{{url_for('fabricacion_maestro')}}">Maestro de fabricación</a>{% endif %}
       </div>
       <div class="rp-subpanel rp-subpanel-buttons" data-rp-panel="comercial" hidden>
         {% if usuario_actual.puede('clientes') %}<a href="{{url_for('clientes')}}">Clientes</a>{% endif %}

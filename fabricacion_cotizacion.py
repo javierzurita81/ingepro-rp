@@ -111,29 +111,56 @@ def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Tari
         for c in Cot.query.order_by(Cot.id.desc()).all():
             texto=' '.join(str(x or '') for x in [c.folio,c.cliente,c.plataforma,c.externo,c.ot,c.guia,c.oc]+[l.codigo for l in c.lineas]).casefold()
             if all(p in texto for p in buscar.casefold().split()) and (not estado or c.estado==estado) and (not plataforma or c.plataforma==plataforma): filas.append(c)
-        return vista(modo='lista',filas=filas,buscar=buscar,estado=estado,plataforma=plataforma,plataformas=plataformas(),admin=u.es_admin)
+        return vista(modo='lista',filas=filas,editables={c.id for c in filas if editable(c,u)},buscar=buscar,estado=estado,plataforma=plataforma,plataformas=plataformas(),admin=u.es_admin)
+    def editable(c,u):
+        return (c.estado in ('Cotizada','Enviada','En espera','Aprobada','Rechazada')
+                and (u.es_admin or c.estado in ('Cotizada','Enviada'))
+                and not c.ot and not app.extensions['fab_otf']['existe'](c))
+    @app.route('/ingenieria/fabricacion/cotizaciones/<int:ident>/editar',methods=['GET','POST'])
+    @login_required
+    def fab_cot_editar(ident):
+        u=acceso()
+        c=Cot.query.filter_by(id=ident).with_for_update().first() if request.method=='POST' else db.session.get(Cot,ident)
+        if not c: abort(404)
+        if not editable(c,u): abort(403)
+        return formulario(u,c)
     @app.route('/ingenieria/fabricacion/cotizaciones/nueva',methods=['GET','POST'])
     @login_required
     def fab_cot_nueva():
-        u=acceso(); cat=catalogo(); clientes=db.session.execute(db.text('SELECT id,nombre FROM cliente WHERE activo IS NOT FALSE ORDER BY nombre')).mappings().all()
+        return formulario(acceso())
+    def formulario(u,c=None):
+        cat=catalogo(); clientes=db.session.execute(db.text('SELECT id,nombre FROM cliente WHERE activo IS NOT FALSE ORDER BY nombre')).mappings().all()
+        if c and not any(x['id']==c.cliente_id for x in clientes): clientes.append(dict(id=c.cliente_id,nombre=c.cliente))
         if request.method=='POST':
             try:
                 cid=request.form.get('cliente',type=int); cliente=next((x for x in clientes if x['id']==cid),None)
                 plataforma=campo('plataforma',120)
-                if not cliente or plataforma not in plataformas(): raise ValueError('Seleccione cliente y plataforma.')
+                if not cliente or (plataforma and plataforma not in plataformas() and (not c or plataforma!=c.plataforma)): raise ValueError('Seleccione cliente y plataforma.')
                 externo=campo('externo'); enlace=campo('enlace',1000)
                 if enlace and not enlace.lower().startswith(('https://','http://')): raise ValueError('Enlace no válido.')
                 ids=request.form.getlist('componente'); cantidades=request.form.getlist('cantidad'); precios=request.form.getlist('precio')
                 if not ids or len(ids)>200 or len(ids)!=len(cantidades) or len(ids)!=len(precios): raise ValueError('Agregue componentes válidos.')
-                c=Cot(fecha=date.today(),cliente_id=cid,cliente=cliente['nombre'],plataforma=plataforma,externo=externo,enlace=enlace,solicitante=campo('solicitante',140),cierre=dia('cierre'),solicitud=dia('solicitud'),plazo=campo('plazo',120),pago=campo('pago',120),validez=campo('validez',120),comentario=campo('comentario',5000),usuario_id=u.id,estado='Cotizada')
-                for ident,q,p in zip(ids,cantidades,precios):
-                    r=cat.get(entero(ident,2147483647)); qty=entero(q,1000000)
-                    if not r or r['precio'] is None or qty<1: raise ValueError('Componente sin precio o cantidad inválida.')
-                    precio=entero(p,999999999999) if u.es_admin else r['precio']
-                    c.lineas.append(LineaFabCot(componente_id=r['id'],codigo=r['codigo'],descripcion=r['descripcion'],cantidad=qty,precio=precio))
-                db.session.add(c); db.session.flush(); evento(c,u,None,'Creación'); db.session.commit(); flash('Cotización guardada.'); return redirect(url_for('fab_cot_ver',ident=c.id))
+                editando=c is not None
+                anteriores={l.id:l for l in c.lineas} if c else {}
+                claves=request.form.getlist('linea_id')
+                if len(claves)!=len(ids): raise ValueError('Líneas inválidas.')
+                nuevas=[]; usadas=set()
+                for ident,q,p,clave in zip(ids,cantidades,precios,claves):
+                    componente=entero(ident,2147483647); qty=entero(q,1000000)
+                    anterior=anteriores.get(entero(clave,2147483647)) if clave else None
+                    if clave and (not anterior or anterior.componente_id!=componente or clave in usadas): raise ValueError('Línea inválida.')
+                    if clave: usadas.add(clave)
+                    r=cat.get(componente)
+                    if qty<1 or (not anterior and (not r or r['precio'] is None)): raise ValueError('Componente sin precio o cantidad inválida.')
+                    precio=entero(p,999999999999) if u.es_admin else (anterior.precio if anterior else r['precio'])
+                    nuevas.append(LineaFabCot(componente_id=componente,codigo=anterior.codigo if anterior else r['codigo'],descripcion=anterior.descripcion if anterior else r['descripcion'],cantidad=qty,precio=precio))
+                datos=dict(cliente_id=cid,cliente=cliente['nombre'],plataforma=plataforma,externo=externo,enlace=enlace,solicitante=campo('solicitante',140),cierre=dia('cierre'),solicitud=dia('solicitud'),plazo=campo('plazo',120),pago=campo('pago',120),validez=campo('validez',120),comentario=campo('comentario',5000))
+                if not editando: c=Cot(fecha=date.today(),usuario_id=u.id,estado='Cotizada')
+                for k,v in datos.items(): setattr(c,k,v)
+                c.lineas[:]=nuevas
+                db.session.add(c); db.session.flush(); evento(c,u,c.estado if editando else None,'Edición de cotización' if editando else 'Creación'); db.session.commit(); flash('Cotización guardada.'); return redirect(url_for('fab_cot_ver',ident=c.id))
             except (ValueError,IntegrityError) as e: db.session.rollback(); flash(str(e) if isinstance(e,ValueError) else 'No se pudo guardar.')
-        return vista(modo='nueva',catalogo=list(cat.values()),clientes=clientes,plataformas=plataformas(),admin=u.es_admin)
+        return vista(modo='nueva',c=c, iniciales=[dict(id=l.componente_id,linea_id=l.id,codigo=l.codigo,descripcion=l.descripcion,precio=l.precio,cantidad=l.cantidad) for l in c.lineas] if c and c.id else [],catalogo=list(cat.values()),clientes=clientes,plataformas=sorted(set(plataformas())|({c.plataforma} if c and c.plataforma else set())),admin=u.es_admin)
     @app.route('/ingenieria/fabricacion/cotizaciones/<int:ident>',methods=['GET','POST'])
     @login_required
     def fab_cot_ver(ident):
@@ -160,21 +187,37 @@ def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Tari
                 c.estado=estado; evento(c,u,anterior,' | '.join(str(x or '') for x in (c.oc,c.ot,c.guia,c.seguimiento))); db.session.commit(); flash('Seguimiento guardado.')
             except (ValueError,IntegrityError) as e: db.session.rollback(); flash(str(e) if isinstance(e,ValueError) else 'No se pudo guardar.')
             return redirect(url_for('fab_cot_ver',ident=ident))
-        return vista(modo='ver',c=c,admin=u.es_admin,tiene_otf=app.extensions['fab_otf']['existe'](c),partidas=app.extensions['fab_otf']['partidas'](c),eventos=Evento.query.filter_by(cot_id=ident).order_by(Evento.id.desc()).all())
+        return vista(modo='ver',c=c,puede_editar=editable(c,u),admin=u.es_admin,tiene_otf=app.extensions['fab_otf']['existe'](c),partidas=app.extensions['fab_otf']['partidas'](c),eventos=Evento.query.filter_by(cot_id=ident).order_by(Evento.id.desc()).all())
     @app.route('/ingenieria/fabricacion/cotizaciones/<int:ident>/pdf')
     @login_required
     def fab_cot_pdf(ident):
         acceso(); c=db.session.get(Cot,ident)
         if not c: abort(404)
         from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image
-        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib.enums import TA_RIGHT
         from reportlab.lib import colors
         from reportlab.lib.pagesizes import A4
-        b=BytesIO(); styles=getSampleStyleSheet(); p=lambda x:Paragraph(escape(str(x or '—')),styles['BodyText']); money=lambda n:'$'+f'{n:,}'.replace(',','.')
-        story=[]; logo=os.path.join(app.static_folder,'img','logo-ingepro-small.png')
-        if os.path.isfile(logo):
-            im=Image(logo); im._restrictSize(150,55); story.append(im)
-        story += [Paragraph('COTIZACIÓN DE FABRICACIÓN '+c.folio,styles['Title']),p(f'Cliente: {c.cliente} | Fecha: {c.fecha}'),p(f'Solicitante: {c.solicitante or "—"}'),p(f'Plataforma: {c.plataforma} | Folio externo: {c.externo or "—"}'),Spacer(1,12)]
-        data=[['Código / descripción','Cant.','P. unitario','Total']]+[[p(l.codigo+' | '+l.descripcion),str(l.cantidad),money(l.precio),money(l.precio*l.cantidad)] for l in c.lineas]
-        t=Table(data,colWidths=[245,45,85,85],repeatRows=1); t.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#263746')),('TEXTCOLOR',(0,0),(-1,0),colors.white),('VALIGN',(0,0),(-1,-1),'TOP'),('ALIGN',(1,1),(-1,-1),'RIGHT'),('LINEBELOW',(0,0),(-1,-1),.4,colors.lightgrey)])); story += [t,Spacer(1,12),p('Neto: '+money(c.neto)),p('IVA 19%: '+money(c.iva)),p('Total: '+money(c.neto+c.iva)),Spacer(1,10),p('Plazo: '+(c.plazo or '—')),p('Pago: '+(c.pago or '—')),p('Validez: '+(c.validez or '—')),p(c.comentario)]
-        SimpleDocTemplate(b,pagesize=A4).build(story); b.seek(0); resp=send_file(b,mimetype='application/pdf',download_name=c.folio+'.pdf'); resp.headers['Cache-Control']='no-store, private'; return resp
+        buf=BytesIO(); doc=SimpleDocTemplate(buf,pagesize=A4,rightMargin=28,leftMargin=28,topMargin=28,bottomMargin=28)
+        styles=getSampleStyleSheet(); story=[]
+        p=lambda x: Paragraph(escape(str(x or "-")),styles["BodyText"])
+        title=ParagraphStyle('t',parent=styles['Title'],fontSize=22,textColor=colors.HexColor('#0b6596'),alignment=TA_RIGHT)
+        logo_path=os.path.join(app.root_path,'static','img','logo-ingepro.png')
+        logo=Image(logo_path,width=170,height=70) if os.path.exists(logo_path) else Paragraph('<b>INGEPRO</b>',styles['Heading1'])
+        cab=Table([[logo,Paragraph(f'<b>DIVISIÓN MAESTRANZA</b><br/><font size="16">Presupuesto {c.folio}</font>',title)]],colWidths=[220,290]); cab.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'MIDDLE'),('LINEBELOW',(0,0),(-1,-1),2,colors.HexColor('#0b6596')),('BOTTOMPADDING',(0,0),(-1,-1),8)]))
+        story += [cab,Spacer(1,14)]
+        meta=[[Paragraph('<b>Cliente</b>',styles['BodyText']),p(c.cliente)],[Paragraph('<b>Solicitante</b>',styles['BodyText']),p(c.solicitante)],[Paragraph('<b>Fecha</b>',styles['BodyText']),c.fecha.strftime('%d/%m/%Y')],[Paragraph('<b>Validez</b>',styles['BodyText']),p(c.validez)],[Paragraph('<b>Tiempo de ejecución</b>',styles['BodyText']),p(c.plazo)]]
+        if (c.externo or '').strip():
+            meta.insert(2,[Paragraph('<b>N° de folio</b>',styles['BodyText']),p(c.externo)])
+        if (c.plataforma or '').strip() and c.plataforma.strip().upper() not in ('CORREO ELECTRÓNICO','SOLICITUD DIRECTA'):
+            meta.insert(3 if (c.externo or '').strip() else 2,[Paragraph('<b>Plataforma</b>',styles['BodyText']),p(c.plataforma)])
+        mt=Table(meta,colWidths=[120,390]); mt.setStyle(TableStyle([('GRID',(0,0),(-1,-1),.4,colors.lightgrey),('BACKGROUND',(0,0),(0,-1),colors.HexColor('#eef3f7')),('PADDING',(0,0),(-1,-1),6)])); story += [mt,Spacer(1,14)]
+        data=[['DESCRIPCIÓN','CANT.','PRECIO UNITARIO','SUBTOTAL']]
+        for l in c.lineas: data.append([p(l.codigo+" | "+l.descripcion),f'{l.cantidad:g}',f'$ {l.precio:,.0f}'.replace(',','.'),f'$ {l.cantidad*l.precio:,.0f}'.replace(',','.')])
+        t=Table(data,colWidths=[270,55,95,90],repeatRows=1); t.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#0b6596')),('TEXTCOLOR',(0,0),(-1,0),colors.white),('GRID',(0,0),(-1,-1),.4,colors.grey),('ALIGN',(1,1),(-1,-1),'RIGHT'),('PADDING',(0,0),(-1,-1),6)])); story += [t,Spacer(1,10)]
+        totals=[['Subtotal',f'$ {c.neto:,.0f}'.replace(',','.')], [f'Descuento {0:g}%',f'- $ {0:,.0f}'.replace(',','.')],['Neto',f'$ {c.neto:,.0f}'.replace(',','.')],['IVA 19%',f'$ {c.iva:,.0f}'.replace(',','.')],['TOTAL',f'$ {(c.neto+c.iva):,.0f}'.replace(',','.')]]
+        tt=Table(totals,colWidths=[120,120],hAlign='RIGHT'); tt.setStyle(TableStyle([('GRID',(0,0),(-1,-1),.4,colors.grey),('ALIGN',(1,0),(1,-1),'RIGHT'),('BACKGROUND',(0,-1),(-1,-1),colors.HexColor('#0b6596')),('TEXTCOLOR',(0,-1),(-1,-1),colors.white),('PADDING',(0,0),(-1,-1),6)])); story += [tt,Spacer(1,14)]
+        story += [Paragraph(f'<b>Condiciones de pago:</b> {escape(c.pago or "-")}',styles['BodyText'])]
+        if c.comentario: story.append(Paragraph(f'<b>Notas:</b> {escape(c.comentario)}',styles['BodyText']))
+        doc.build(story); buf.seek(0)
+        resp=send_file(buf,mimetype="application/pdf",download_name=c.folio+".pdf"); resp.headers["Cache-Control"]="no-store, private"; return resp

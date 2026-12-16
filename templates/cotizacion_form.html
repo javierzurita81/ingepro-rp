@@ -1,24 +1,25 @@
-{% extends 'base.html' %}{% block c %}
+{% extends 'base.html' %}{% block c %}<style>
+.q20.quote-layout{display:block;font-size:13px}.q20 .card{padding:14px;min-width:0;box-shadow:none;border:1px solid #dce1e5;border-radius:7px}.q20 .formgrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 12px}.q20 .formgrid .wide{grid-column:auto}.q20 label{font-size:12px;display:block}.q20 input,.q20 select,.q20 textarea{font:inherit;width:100%;min-width:0!important;padding:5px 7px!important;border:1px solid #ccd3da;border-radius:4px;margin:3px 0!important;min-height:29px}.q20 h2{font-size:15px;margin:14px 0 8px}.q20 .quote-lines{overflow:visible;margin-bottom:12px}.q20 table{table-layout:fixed;font-size:12px;border-collapse:collapse}.q20 th,.q20 td{padding:5px 6px;vertical-align:middle}.q20 th{background:#eef1f4}.q20 td:nth-child(4){text-align:right;overflow-wrap:anywhere}.q20 .group td{font-weight:bold;font-size:11px;padding:6px 8px}.q20 .group.reparacion{background:#e5efe6;color:#28663a}.q20 .group.fabricacion{background:#fff0df;color:#a65d15}.q20 .group.comercial{background:#e2ecf9;color:#245b99}.q20 .group.historico{background:#eee;color:#444}.q20 button{font-size:12px;padding:6px 10px;border-radius:4px;min-width:0}.q20 .remove{background:transparent;color:#a33;font-size:17px;padding:2px 6px}.q20 .adders,.q20 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.q20 .adders button{background:white;border:1px solid currentColor}.q20 .bottom{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,320px);gap:16px;align-items:start}.q20 .totals{position:static;margin:0}.q20 .totals div{padding:4px 0}.q20 .actions{justify-content:flex-end}.q20 .line-total{font-variant-numeric:tabular-nums}.q20 .empty-group{font-size:11px;color:#667085}.q20 .adders button:disabled{opacity:.45;cursor:default}@media(max-width:650px){.q20 .formgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.q20 .bottom{grid-template-columns:1fr}.q20 th,.q20 td{padding:3px}.q20 table{font-size:11px}.q20 input,.q20 select{padding:3px!important}}
+</style>
 <div class="pagehead"><div><h1>{% if q %}Editar {{q.numero}}{% else %}Nueva cotización{% endif %}</h1><p>{{ot.numero}} · {{ot.cliente}} · {{ot.equipo}}</p></div></div>
-<form method="post" class="quote-layout"><section class="card"><div class="formgrid">
+<form method="post" class="quote-layout q20"><section class="card"><div class="formgrid">
 <label>Cliente<input value="{{ot.cliente}}" disabled></label><label>OT<input value="{{ot.numero}}" disabled></label>
 <label>Contacto<input name="contacto" value="{{q.contacto if q else ''}}" placeholder="Nombre del contacto"></label><label>Validez hasta<input type="date" name="validez_hasta" value="{{q.validez_hasta.isoformat() if q and q.validez_hasta else ''}}"></label>
 <label>Plazo de pago<select name="plazo_pago">{% for x in ['30 días','15 días','45 días','60 días','Contado'] %}<option {% if q and q.plazo_pago==x %}selected{% endif %}>{{x}}</option>{% endfor %}</select></label>
-<label>Tiempo de ejecución *<div style="display:flex;gap:8px"><input name="plazo_ejecucion_cantidad" type="number" min="1" required value="{{q.plazo_ejecucion_cantidad if q else ''}}" placeholder="15" style="max-width:110px"><select name="plazo_ejecucion_unidad" required>{% for x in ['Días hábiles','Días corridos','Semanas'] %}<option {% if q and q.plazo_ejecucion_unidad==x %}selected{% endif %}>{{x}}</option>{% endfor %}</select></div></label>
+<label>Tiempo de ejecución *<div style="display:flex;gap:8px"><input name="plazo_ejecucion_cantidad" type="number" min="1" required value="{{q.plazo_ejecucion_cantidad if q else ''}}" placeholder="15" style="max-width:85px"><select name="plazo_ejecucion_unidad" required>{% for x in ['Días hábiles','Días corridos','Semanas'] %}<option {% if q and q.plazo_ejecucion_unidad==x %}selected{% endif %}>{{x}}</option>{% endfor %}</select></div></label>
 <label>Descuento (%)<input id="discount" name="descuento_pct" type="number" min="0" max="100" step="0.01" value="{{q.descuento_pct if q else 0}}"></label>
 <label class="wide">Inicio del plazo *<select name="inicio_plazo" required>{% for x in ['Recepción de OC / aprobación','Recepción física del componente','Recepción de materiales del cliente','Fecha acordada con cliente'] %}<option {% if q and q.inicio_plazo==x %}selected{% endif %}>{{x}}</option>{% endfor %}</select></label>
 <label class="wide">Referencia<input name="referencia" value="{{q.referencia if q else ''}}" placeholder="Ej: Informe diagnóstico / NT / solicitud cliente"></label></div>
 <h2>Líneas de cotización</h2><div class="quote-lines">
-<table id="lineas"><thead><tr><th>Componente / repuesto</th><th>Cantidad</th><th>Precio unitario</th><th>Importe</th><th></th></tr></thead><tbody>
-{% if q %}{% for l in q.lineas %}<tr><td><select class="componente-select" name="componente_id[]" required>{% for o in opciones %}<option value="{{o.id}}" {% if o.id=='hist:' ~ l.id %}selected{% endif %}>{{o.nombre}}</option>{% endfor %}</select></td><td><input class="qty" name="cantidad[]" type="number" min="0.01" step="0.01" value="{{l.cantidad}}" required></td><td><input class="price" name="precio[]" type="number" min="0" step="1" value="{{l.precio_unitario}}" required></td><td class="line-total"></td><td><button type="button" onclick="this.closest('tr').remove();calc()">×</button></td></tr>{% endfor %}
-{% else %}{% for o in opciones if not o.extra %}<tr><td><select class="componente-select" name="componente_id[]" required>{% for x in opciones %}<option value="{{x.id}}" {% if x.id==o.id %}selected{% endif %}>{{x.nombre}}</option>{% endfor %}</select></td><td><input class="qty" name="cantidad[]" type="number" min="0.01" step="0.01" value="{{o.cantidad}}" required></td><td><input class="price" name="precio[]" type="number" min="0" step="1" value="{{o.precio}}" required></td><td class="line-total"></td><td><button type="button" onclick="this.closest('tr').remove();calc()">×</button></td></tr>{% endfor %}{% endif %}
-</tbody></table><button type="button" class="linkbtn" onclick="addLine()">+ Agregar producto / servicio</button></div>
-<label>Notas / condiciones<textarea name="notas" rows="4">{{q.notas if q else ''}}</textarea></label></section>
-<aside class="card totals"><h3>TOTALES</h3><div><span>Subtotal</span><b id="subtotal">$ 0</b></div><div><span>Descuento</span><b id="descuento">$ 0</b></div><div><span>Neto</span><b id="neto">$ 0</b></div><div><span>IVA 19%</span><b id="iva">$ 0</b></div><div class="grand"><span>Total</span><b id="total">$ 0</b></div><button class="btn" name="accion" value="guardar">Guardar presupuesto</button><button class="btn primary" name="accion" value="enviar">Guardar como enviado</button></aside></form>
+<table id="lineas"><colgroup><col style="width:44%"><col style="width:12%"><col style="width:19%"><col style="width:19%"><col style="width:6%"></colgroup><thead><tr><th>Componente / repuesto</th><th>Cant.</th><th>Precio unitario</th><th>Importe</th><th></th></tr></thead>
+{% for g,label in [('reparacion','REPARACIÓN'),('fabricacion','FABRICACIÓN'),('comercial','REPUESTOS COMERCIALES'),('historico','LÍNEAS HISTÓRICAS SIN CLASIFICAR')] %}
+<tbody id="grupo-{{g}}" {% if g=='historico' %}hidden{% endif %}><tr class="group {{g}}"><td colspan="5">{{label}}</td></tr></tbody>
+{% endfor %}</table>
+<div class="adders"><button type="button" style="color:#28663a" onclick="addLine('reparacion')">+ Reparación</button><button type="button" style="color:#a65d15" onclick="addLine('fabricacion')">+ Componentes de fabricación</button><button type="button" style="color:#245b99" onclick="addLine('comercial')">+ Repuestos comerciales</button></div>
+<p id="catalog-msg" role="status" style="font-size:12px;color:#667085"></p></div>
+<div class="bottom"><label>Notas / condiciones<textarea name="notas" rows="4">{{q.notas if q else ''}}</textarea></label><aside class="card totals"><h3>TOTALES</h3><div><span>Subtotal</span><b id="subtotal">$ 0</b></div><div><span>Descuento</span><b id="descuento">$ 0</b></div><div><span>Neto</span><b id="neto">$ 0</b></div><div><span>IVA 19%</span><b id="iva">$ 0</b></div><div class="grand"><span>Total</span><b id="total">$ 0</b></div></aside></div><div class="actions"><button class="btn" name="accion" value="guardar">Guardar presupuesto</button><button class="btn primary" name="accion" value="enviar">Guardar como enviado</button></div></section></form>
 <script>
 const opciones={{opciones|tojson}};
-const componentes=opciones.filter(o=>!o.id.startsWith('hist:')).map(o=>o.id);
-const nombres=componentes.map(id=>opciones.find(o=>o.id===id).nombre);
 function aplicar(sel){const o=opciones.find(x=>x.id===sel.value);if(!o)return;const r=sel.closest('tr');r.querySelector('.qty').value=o.cantidad;r.querySelector('.price').value=o.precio;calc();}
 const money=n=>'$ '+Math.round(n).toLocaleString('es-CL');
 function calc(){
@@ -39,18 +40,26 @@ function calc(){
  document.getElementById('iva').textContent=money(i);
  document.getElementById('total').textContent=money(n+i);
 }
-function addLine(){
- if(!componentes.length){alert('Primero registre componentes recibidos en la OT.');return;}
+
+function addLine(grupo, inicial=null){
+ const disponibles=opciones.filter(o=>o.grupo===grupo&&!o.id.startsWith('hist:'));
+ const msg=document.getElementById('catalog-msg');
+ if(!inicial&&!disponibles.length){msg.textContent='No hay componentes disponibles de esta categoría. Revise las vinculaciones y precios del tarifario del equipo.';return;}
+ msg.textContent='';
  const r=document.createElement('tr');
- r.innerHTML='<td><select class="componente-select" name="componente_id[]" required></select></td><td><input class="qty" name="cantidad[]" type="number" min="0.01" step="0.01" value="1" required></td><td><input class="price" name="precio[]" type="number" min="0" step="1" value="0" required></td><td class="line-total">$ 0</td><td><button type="button" class="iconbtn" onclick="this.closest(\'tr\').remove();calc()">×</button></td>';
+ r.innerHTML='<td><select class="componente-select" name="componente_id[]" required></select></td><td><input class="qty" name="cantidad[]" type="number" min="0.01" step="0.01" required></td><td><input class="price" name="precio[]" type="number" min="0" step="1" required></td><td class="line-total"></td><td><button type="button" class="remove" title="Eliminar línea" aria-label="Eliminar línea">×</button></td>';
  const sel=r.querySelector('select');
- componentes.forEach((id,i)=>sel.add(new Option(nombres[i],String(id))));
- document.querySelector('#lineas tbody').appendChild(r);
- aplicar(sel);
+ if(inicial&&inicial.id.startsWith('hist:'))sel.add(new Option(inicial.nombre,inicial.id));
+ if(!inicial){sel.add(new Option('Seleccionar componente…',''));sel.options[0].disabled=true;}
+ disponibles.forEach(o=>sel.add(new Option(o.nombre,o.id)));
+ const tbody=document.getElementById('grupo-'+grupo);tbody.hidden=false;tbody.appendChild(r);
+ r.querySelector('.remove').addEventListener('click',()=>{r.remove();if(grupo==='historico'&&tbody.rows.length===1)tbody.hidden=true;calc();});
+ if(inicial){sel.value=inicial.id;aplicar(sel);}else{sel.value='';r.querySelector('.qty').value=1;r.querySelector('.price').value=0;sel.focus();calc();}
 }
 document.getElementById('lineas').addEventListener('change',e=>{if(e.target.matches('.componente-select'))aplicar(e.target);});
 document.getElementById('lineas').addEventListener('input',calc);
 document.getElementById('discount').addEventListener('input',calc);
+const editando={{(q is not none)|tojson}};
+opciones.filter(o=>editando?o.id.startsWith('hist:'):!o.extra).forEach(o=>addLine(o.grupo,o));
 calc();
-</script>
-{% endblock %}
+</script>{% endblock %}

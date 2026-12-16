@@ -3371,13 +3371,21 @@ def opciones_cotizacion(ot,q=None):
             t=base.get(c.componente_modelo_id)
             opciones.append(dict(id=str(c.id),nombre=c.nombre,precio=t.precio or 0 if t else 0,cantidad=t.cantidad if t else 1,extra=False,grupo="reparacion"))
     catalogo=catalogo_adicionales()
+    vinculados_disponibles=set()
     for t in tarifas:
         if t.componente_id is not None: continue
         v=db.session.get(VinculoTarifa,t.id)
         d=catalogo.get(v.origen+':'+str(v.origen_id)) if v else None
         if v and (not d or d['precio'] is None): continue
+        if v: vinculados_disponibles.add(v.origen+':'+str(v.origen_id))
         nombre=(d['nombre'] if d else t.nombre)[:250]
         opciones.append(dict(id='extra:'+str(t.id),nombre=nombre,precio=d['precio'] if d else t.precio or 0,cantidad=t.cantidad,extra=True,grupo=('fabricacion' if (d['tipo'] if d else t.tipo)=='Fabricación' else 'comercial' if (d['tipo'] if d else t.tipo)=='Suministro' else 'reparacion')))
+    # Permitir seleccionar directamente desde los maestros, incluso sin vínculo previo.
+    for clave,d in sorted(catalogo.items(),key=lambda item:item[1]['nombre'].casefold()):
+        if clave in vinculados_disponibles or d['precio'] is None: continue
+        origen=clave.split(':',1)[0]
+        if origen not in ('fabricacion','comercial'): continue
+        opciones.append(dict(id='catalogo:'+clave,nombre=d['nombre'][:250],precio=d['precio'],cantidad=1,extra=True,grupo=origen))
     if q:
         for l in q.lineas:
             grupos={o['grupo'] for o in opciones if not o['id'].startswith('hist:') and o['nombre']==l.descripcion}

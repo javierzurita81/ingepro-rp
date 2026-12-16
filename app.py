@@ -203,6 +203,32 @@ class TarifarioReparacion(db.Model):
     actualizado=db.Column(db.DateTime, default=datetime.utcnow)
     __table_args__=(db.UniqueConstraint('modelo_id','componente_id',name='uq_tarifa_reparacion_componente'),)
 
+class RepuestoComercial(db.Model):
+    id=db.Column(db.Integer,primary_key=True)
+    tipo=db.Column(db.String(80),nullable=False)
+    marca=db.Column(db.String(80),nullable=False,default='')
+    referencia=db.Column(db.String(100),nullable=False)
+    material=db.Column(db.String(80),default='')
+    dimensiones=db.Column(db.String(100),default='')
+    activo=db.Column(db.Boolean,default=True,nullable=False)
+    precio=db.Column(db.BigInteger)
+    anterior=db.Column(db.BigInteger)
+    __table_args__=(db.UniqueConstraint('tipo','marca','referencia'),)
+
+class HistorialComercial(db.Model):
+    id=db.Column(db.Integer,primary_key=True)
+    repuesto_id=db.Column(db.Integer,db.ForeignKey('repuesto_comercial.id'),nullable=False)
+    anterior=db.Column(db.BigInteger)
+    precio=db.Column(db.BigInteger,nullable=False)
+    fecha=db.Column(db.DateTime,default=datetime.utcnow)
+    usuario_id=db.Column(db.Integer,nullable=False)
+
+class VinculoTarifa(db.Model):
+    tarifa_id=db.Column(db.Integer,db.ForeignKey('tarifario_reparacion.id',ondelete='CASCADE'),primary_key=True)
+    origen=db.Column(db.String(20),nullable=False)
+    origen_id=db.Column(db.Integer,nullable=False)
+
+
 class OTComponente(db.Model):
     id=db.Column(db.Integer, primary_key=True); ot_id=db.Column(db.Integer, db.ForeignKey('ot.id'), nullable=False); componente_modelo_id=db.Column(db.Integer, db.ForeignKey('componente_modelo.id'))
     nombre=db.Column(db.String(120), nullable=False); codigo=db.Column(db.String(80)); categoria=db.Column(db.String(40), default='Componente reparable')
@@ -2106,6 +2132,53 @@ def maestro_modelo(mid):
         flash('Componente agregado al despiece.'); return redirect(url_for('maestro_modelo',mid=m.id))
     return render_template('maestro_modelo.html',modelo=m,codigo_equipo=codigo_equipo)
 
+def catalogo_adicionales():
+    salida={}
+    for r in RepuestoComercial.query.filter_by(activo=True).all():
+        salida['comercial:'+str(r.id)]=dict(nombre=' '.join(filter(None,[r.tipo,r.marca,r.referencia])),codigo=f'RC-{r.id:06d}',precio=r.precio,anterior=r.anterior,tipo='Suministro')
+    for r in app.extensions['fab_catalogo_tarifas']():
+        salida['fabricacion:'+str(r['id'])]=r
+    return salida
+
+@app.route('/ingenieria/repuestos-comerciales',methods=['GET','POST'])
+@app.route('/ingenieria/repuestos-comerciales/tarifario',methods=['GET','POST'])
+@login_required
+def repuestos_comerciales():
+    if not usuario_actual().es_admin: abort(403)
+    tarifario=request.path.endswith('/tarifario')
+    session.setdefault('rc_csrf',secrets.token_hex(32))
+    if request.method=='POST':
+        if not secrets.compare_digest(session['rc_csrf'],request.form.get('csrf','')): abort(403)
+        try:
+            ident=request.form.get('id',type=int)
+            r=db.session.get(RepuestoComercial,ident) if ident else None
+            accion=request.form.get('accion')
+            if ident and not r: raise ValueError('Registro inexistente.')
+            if accion=='precio' and tarifario and r and r.activo:
+                precio=int(request.form.get('precio',''))
+                if not 0<=precio<=999999999999: raise ValueError('Precio inválido.')
+                if precio!=r.precio:
+                    db.session.add(HistorialComercial(repuesto_id=r.id,anterior=r.precio,precio=precio,usuario_id=usuario_actual().id))
+                    r.anterior=r.precio; r.precio=precio
+            elif accion=='eliminar' and not tarifario and r:
+                if VinculoTarifa.query.filter_by(origen='comercial',origen_id=r.id).first(): raise ValueError('Quite primero las vinculaciones del tarifario de reparación.')
+                r.activo=False
+            elif accion=='guardar' and not tarifario:
+                if not r: r=RepuestoComercial(); db.session.add(r)
+                for k,lim in [('tipo',80),('marca',80),('referencia',100),('material',80),('dimensiones',100)]:
+                    v=request.form.get(k,'').strip().upper()
+                    if len(v)>lim or (k in ('tipo','referencia') and not v): raise ValueError('Revise los datos.')
+                    setattr(r,k,v)
+                r.activo=True
+            else: raise ValueError('Acción inválida.')
+            db.session.commit(); flash('Registro actualizado.')
+        except (ValueError,TypeError,__import__("sqlalchemy").exc.IntegrityError) as e:
+            db.session.rollback(); flash('No se guardó: revise los datos o duplicados.')
+        return redirect(request.path)
+    buscar=request.args.get('buscar','').upper().strip()
+    filas=[r for r in RepuestoComercial.query.filter_by(activo=True).order_by(RepuestoComercial.tipo,RepuestoComercial.referencia).all() if buscar in f'{r.tipo} {r.marca} {r.referencia} RC-{r.id:06d}']
+    return render_template('repuestos_comerciales.html',filas=filas,tarifario=tarifario,buscar=buscar,csrf=session['rc_csrf'])
+
 @app.route('/maestros/equipos/<int:mid>/tarifario', methods=['GET','POST'])
 @permiso_required('maestros')
 def tarifario_reparacion(mid):
@@ -2116,7 +2189,12 @@ def tarifario_reparacion(mid):
     por_componente={t.componente_id:t for t in tarifas if t.componente_id is not None}
     extras=[t for t in tarifas if t.componente_id is None]
     tipos=['Pendiente','Reparación','Fabricación','Suministro']
+    catalogo=catalogo_adicionales()
+    vinculos={v.tarifa_id:v for v in VinculoTarifa.query.filter(VinculoTarifa.tarifa_id.in_([t.id for t in extras])).all()}
+    vinculados={i:catalogo.get(v.origen+':'+str(v.origen_id)) for i,v in vinculos.items()}
+    session.setdefault('tr_csrf',secrets.token_hex(32))
     if request.method=='POST':
+        if not secrets.compare_digest(session['tr_csrf'],request.form.get('csrf','')): abort(403)
         try:
             def actualizar(t, clave):
                 tipo=request.form.get('tipo_'+clave,'Pendiente')
@@ -2127,12 +2205,18 @@ def tarifario_reparacion(mid):
                 if (precio is not None and not 0<=precio<=999999999999) or not 1<=cantidad<=100000: raise ValueError('Precio o cantidad fuera de rango.')
                 if t.precio!=precio: t.anterior=t.precio
                 t.precio=precio; t.tipo=tipo; t.cantidad=cantidad; t.actualizado=datetime.utcnow()
-            if request.form.get('accion')=='agregar':
-                nombre=request.form.get('nombre','').strip()
-                referencia=request.form.get('referencia','').strip()
-                if not nombre or len(nombre)>150 or len(referencia)>100: raise ValueError('Revise nombre y referencia.')
-                t=TarifarioReparacion(modelo_id=mid,nombre=nombre,referencia=referencia,tipo='Suministro',cantidad=1)
-                db.session.add(t)
+            if request.form.get('accion')=='vincular':
+                key=request.form.get('origen',''); dato=catalogo.get(key)
+                if not dato or dato['precio'] is None: raise ValueError('Seleccione un componente con precio definido.')
+                origen,ident=key.split(':'); ident=int(ident)
+                if any(v.origen==origen and v.origen_id==ident for v in vinculos.values()): raise ValueError('Componente ya vinculado.')
+                t=TarifarioReparacion(modelo_id=mid,nombre=dato['nombre'][:150],referencia=dato['codigo'][:100],tipo=dato['tipo'],precio=dato['precio'],cantidad=1)
+                db.session.add(t); db.session.flush(); db.session.add(VinculoTarifa(tarifa_id=t.id,origen=origen,origen_id=ident))
+            elif request.form.get('accion')=='eliminar':
+                t=next((x for x in extras if x.id==request.form.get('extra_id',type=int)),None)
+                if not t: raise ValueError('Solo se pueden eliminar adicionales.')
+                if t.id in vinculos: db.session.delete(vinculos[t.id]); db.session.flush()
+                db.session.delete(t)
             elif request.form.get('accion')=='guardar':
                 for c in componentes:
                     clave='c'+str(c.id)
@@ -2144,7 +2228,18 @@ def tarifario_reparacion(mid):
                     actualizar(t,clave)
                 for t in extras:
                     clave='e'+str(t.id)
-                    if 'tipo_'+clave in request.form: actualizar(t,clave)
+                    if 'tipo_'+clave in request.form:
+                        if t.id in vinculos:
+                            dato=vinculados[t.id]
+                            if not dato or dato['precio'] is None: raise ValueError('Revise el precio del maestro.')
+                            cantidad=int(request.form.get('cantidad_'+clave,'1'))
+                            if not 1<=cantidad<=100000: raise ValueError('Cantidad inválida.')
+                            t.cantidad=cantidad; t.tipo=dato['tipo']; t.precio=dato['precio']; t.anterior=dato['anterior']
+                        else:
+                            actualizar(t,clave)
+                            nombre=request.form.get('nombre_'+clave,t.nombre).strip(); ref=request.form.get('referencia_'+clave,t.referencia or '').strip()
+                            if not nombre or len(nombre)>150 or len(ref)>100: raise ValueError('Revise nombre y referencia.')
+                            t.nombre=nombre; t.referencia=ref
             else: raise ValueError('Acción inválida.')
             db.session.commit(); audit('Tarifario reparación actualizado',f'{m.marca} {m.modelo}')
             flash('Tarifario actualizado.')
@@ -2154,7 +2249,7 @@ def tarifario_reparacion(mid):
     filas=[('c'+str(c.id),c.codigo or '',c.nombre,por_componente.get(c.id)) for c in componentes]
     filas += [('e'+str(t.id),t.referencia,t.nombre,t) for t in extras]
     total=sum((t.precio or 0)*t.cantidad for _,_,_,t in filas if t and t.tipo=='Reparación')
-    return render_template('tarifario_reparacion.html',modelo=m,filas=filas,tipos=tipos,total=total)
+    return render_template('tarifario_reparacion.html',modelo=m,filas=filas,tipos=tipos,total=total,catalogo=catalogo,vinculados=vinculados,csrf=session['tr_csrf'])
 
 @app.route('/maestros/equipos/<int:mid>/editar',methods=['POST'])
 @permiso_required('maestros')
@@ -3267,6 +3362,27 @@ def plan_eliminar(aid):
 def cotizacion_activa_ot(ot_id):
     return Cotizacion.query.filter(Cotizacion.ot_id==ot_id, Cotizacion.estado!='Anulada').order_by(Cotizacion.id.desc()).first()
 
+def opciones_cotizacion(ot,q=None):
+    tarifas=TarifarioReparacion.query.filter_by(modelo_id=ot.modelo_id).all() if ot.modelo_id else []
+    base={t.componente_id:t for t in tarifas if t.componente_id is not None}
+    opciones=[]
+    for c in ot.componentes_detalle:
+        if (c.condicion_ingreso or '').strip().casefold()=='recibido':
+            t=base.get(c.componente_modelo_id)
+            opciones.append(dict(id=str(c.id),nombre=c.nombre,precio=t.precio or 0 if t else 0,cantidad=t.cantidad if t else 1,extra=False))
+    catalogo=catalogo_adicionales()
+    for t in tarifas:
+        if t.componente_id is not None: continue
+        v=db.session.get(VinculoTarifa,t.id)
+        d=catalogo.get(v.origen+':'+str(v.origen_id)) if v else None
+        if v and (not d or d['precio'] is None): continue
+        nombre=(d['nombre'] if d else t.nombre)[:250]
+        opciones.append(dict(id='extra:'+str(t.id),nombre=nombre,precio=d['precio'] if d else t.precio or 0,cantidad=t.cantidad,extra=True))
+    if q:
+        for l in q.lineas:
+            opciones.append(dict(id='hist:'+str(l.id),nombre=l.descripcion,precio=l.precio_unitario,cantidad=l.cantidad,extra=True))
+    return opciones
+
 def cargar_cotizacion_form(q, form):
     q.contacto=form.get('contacto','').strip(); q.plazo_pago=form.get('plazo_pago','30 días').strip()
     q.referencia=form.get('referencia','').strip(); q.notas=form.get('notas','').strip()
@@ -3280,6 +3396,7 @@ def cargar_cotizacion_form(q, form):
     ot=db.session.get(OT,q.ot_id) if q.ot_id else None
     recibidos={str(c.id):c for c in (ot.componentes_detalle if ot else [])
                if (c.condicion_ingreso or '').strip().casefold()=='recibido'}
+    opciones={x['id']:x for x in opciones_cotizacion(ot,q if q.id else None)}
     ids=form.getlist('componente_id[]')
     cants=form.getlist('cantidad[]')
     precios=form.getlist('precio[]')
@@ -3289,7 +3406,7 @@ def cargar_cotizacion_form(q, form):
         raise ValueError('Debe agregar al menos un componente recibido.')
     nuevas=[]
     for i,cid in enumerate(ids):
-        componente=recibidos.get(str(cid))
+        componente=opciones.get(str(cid))
         if componente is None:
             raise ValueError('Seleccione un componente recibido válido en cada línea.')
         try:
@@ -3299,7 +3416,7 @@ def cargar_cotizacion_form(q, form):
             raise ValueError('Revise la cantidad y el precio unitario.')
         if not (0 < cant < 1e12 and 0 <= precio < 1e15):
             raise ValueError('La cantidad o el precio unitario no son válidos.')
-        nuevas.append(LineaCotizacion(descripcion=componente.nombre.strip(),
+        nuevas.append(LineaCotizacion(descripcion=componente['nombre'].strip(),
                       cantidad=cant,precio_unitario=round(precio),orden=i))
     q.lineas.clear()
     q.lineas.extend(nuevas)
@@ -3332,7 +3449,7 @@ def cotizacion_nueva(ot_id):
         db.session.commit(); audit('Cotización creada',f'{q.numero} / {ot.numero}'); flash(f'{q.numero} creada correctamente')
         return redirect(url_for('ver_cotizacion',qid=q.id))
     sugerencias=[f'REPARACIÓN {x.strip().upper()}' for x in ot.componente.split(',')] if ot.componente and ot.componente!='Bomba completa' else ['REPARACIÓN BOMBA COMPLETA']
-    return render_template('cotizacion_form.html',ot=ot,sugerencias=sugerencias,q=None,modo='nueva',componentes_recibidos=[c for c in ot.componentes_detalle if (c.condicion_ingreso or '').strip().casefold()=='recibido'])
+    return render_template('cotizacion_form.html',ot=ot,sugerencias=sugerencias,q=None,modo='nueva',opciones=opciones_cotizacion(ot),componentes_recibidos=[c for c in ot.componentes_detalle if (c.condicion_ingreso or '').strip().casefold()=='recibido'])
 
 @app.route('/cotizacion/<int:qid>')
 @permiso_required('cotizaciones')
@@ -3352,7 +3469,7 @@ def editar_cotizacion(qid):
         if request.form.get('accion')=='enviar': q.estado='Presupuesto enviado'; ot.estado='Cotización enviada'
         db.session.commit(); audit('Cotización editada',q.numero); flash('Cotización actualizada correctamente.')
         return redirect(url_for('ver_cotizacion',qid=q.id))
-    return render_template('cotizacion_form.html',ot=ot,sugerencias=[],q=q,modo='editar',componentes_recibidos=[c for c in ot.componentes_detalle if (c.condicion_ingreso or '').strip().casefold()=='recibido'])
+    return render_template('cotizacion_form.html',ot=ot,sugerencias=[],q=q,modo='editar',opciones=opciones_cotizacion(ot,q),componentes_recibidos=[c for c in ot.componentes_detalle if (c.condicion_ingreso or '').strip().casefold()=='recibido'])
 
 @app.route('/cotizacion/<int:qid>/anular',methods=['POST'])
 @permiso_required('cotizaciones')

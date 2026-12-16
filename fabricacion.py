@@ -159,6 +159,16 @@ def instalar(app, db, login_required, usuario_actual):
         respuesta.headers['Cache-Control'] = 'no-store, private'
         return respuesta
 
+    def catalogo_tarifas():
+        nombres={x.id:x.nombre for x in Catalogo.query.all()}
+        tarifas={t.componente_id:t for t in Tarifa.query.all()}
+        for r in Componente.query.all():
+            tipo,marca,modelo,material,version=(nombres.get(getattr(r,k),'') for k in ('tipo','marca','modelo','material','version'))
+            codigo=''.join(''.join(x.split()) for x in (tipo[:1],marca[:2],modelo,material))
+            t=tarifas.get(r.id)
+            yield dict(id=r.id,nombre=' '.join((tipo,marca,modelo,material,version)),codigo=codigo,precio=t.precio if t else None,anterior=t.anterior if t else None,tipo='Fabricación')
+    app.extensions['fab_catalogo_tarifas']=catalogo_tarifas
+
     # V8.14: módulo independiente de cotizaciones nuevas.
     from fabricacion_cotizacion import instalar as instalar_cotizaciones
     instalar_cotizaciones(app, db, login_required, usuario_actual, Catalogo, Componente, Tarifa)

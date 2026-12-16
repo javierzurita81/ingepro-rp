@@ -3,7 +3,7 @@
 <div class="mm-page">
   <div class="mm-header"><div><h1>{{ modelo.marca }} · {{ modelo.modelo }}</h1><p>{{ modelo.tipo }} · {{ codigo_equipo(modelo) }} · Despiece maestro</p></div><a class="btn secondary mm-btn" href="{{ url_for('maestros_equipos') }}">← Volver</a></div>
   <section class="mm-card">
-    <div class="mm-line"><h2>Despiece de componentes</h2><button class="btn primary mm-btn" type="button" onclick="mmToggle('mm-add')">+ Nuevo componente</button></div>
+    <div class="mm-line"><h2>Despiece de componentes</h2>{% if usuario_actual.es_admin %}<a class="btn secondary mm-btn" href="{{ url_for('tarifario_reparacion',mid=modelo.id) }}">Tarifario de componentes</a>{% endif %}<button class="btn primary mm-btn" type="button" onclick="mmToggle('mm-add')">+ Nuevo componente</button></div>
     <input class="mm-search" id="mm-search" type="search" placeholder="Buscar código, componente o material..." oninput="mmFilter(this.value)">
     <div class="mm-scroll"><table class="mm-table"><thead><tr><th>Código</th><th>Componente / material</th><th>Reparaciones</th><th>Acciones</th></tr></thead><tbody>
     {% for c in modelo.componentes if c.activo %}

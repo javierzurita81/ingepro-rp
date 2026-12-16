@@ -3369,7 +3369,7 @@ def opciones_cotizacion(ot,q=None):
     for c in ot.componentes_detalle:
         if (c.condicion_ingreso or '').strip().casefold()=='recibido':
             t=base.get(c.componente_modelo_id)
-            opciones.append(dict(id=str(c.id),nombre=c.nombre,precio=t.precio or 0 if t else 0,cantidad=t.cantidad if t else 1,extra=False))
+            opciones.append(dict(id=str(c.id),nombre=c.nombre,precio=t.precio or 0 if t else 0,cantidad=t.cantidad if t else 1,extra=False,grupo="reparacion"))
     catalogo=catalogo_adicionales()
     for t in tarifas:
         if t.componente_id is not None: continue
@@ -3377,10 +3377,11 @@ def opciones_cotizacion(ot,q=None):
         d=catalogo.get(v.origen+':'+str(v.origen_id)) if v else None
         if v and (not d or d['precio'] is None): continue
         nombre=(d['nombre'] if d else t.nombre)[:250]
-        opciones.append(dict(id='extra:'+str(t.id),nombre=nombre,precio=d['precio'] if d else t.precio or 0,cantidad=t.cantidad,extra=True))
+        opciones.append(dict(id='extra:'+str(t.id),nombre=nombre,precio=d['precio'] if d else t.precio or 0,cantidad=t.cantidad,extra=True,grupo=('fabricacion' if (d['tipo'] if d else t.tipo)=='Fabricación' else 'comercial' if (d['tipo'] if d else t.tipo)=='Suministro' else 'reparacion')))
     if q:
         for l in q.lineas:
-            opciones.append(dict(id='hist:'+str(l.id),nombre=l.descripcion,precio=l.precio_unitario,cantidad=l.cantidad,extra=True))
+            grupos={o['grupo'] for o in opciones if not o['id'].startswith('hist:') and o['nombre']==l.descripcion}
+            opciones.append(dict(id='hist:'+str(l.id),nombre=l.descripcion,precio=l.precio_unitario,cantidad=l.cantidad,extra=True,grupo=next(iter(grupos)) if len(grupos)==1 else 'historico'))
     return opciones
 
 def cargar_cotizacion_form(q, form):
@@ -3403,12 +3404,12 @@ def cargar_cotizacion_form(q, form):
     if not (len(ids)==len(cants)==len(precios)):
         raise ValueError('Las líneas de cotización están incompletas.')
     if not ids:
-        raise ValueError('Debe agregar al menos un componente recibido.')
+        raise ValueError('Debe agregar al menos una línea de cotización.')
     nuevas=[]
     for i,cid in enumerate(ids):
         componente=opciones.get(str(cid))
         if componente is None:
-            raise ValueError('Seleccione un componente recibido válido en cada línea.')
+            raise ValueError('Seleccione un componente o repuesto válido en cada línea.')
         try:
             cant=float(str(cants[i]).replace(',','.'))
             precio=float(str(precios[i]).replace(',','.'))

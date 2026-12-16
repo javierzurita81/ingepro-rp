@@ -190,6 +190,19 @@ class ComponenteModelo(db.Model):
     id=db.Column(db.Integer, primary_key=True); modelo_id=db.Column(db.Integer, db.ForeignKey('modelo_equipo.id'), nullable=False); nombre=db.Column(db.String(100), nullable=False)
     codigo=db.Column(db.String(80)); categoria=db.Column(db.String(40), default='Componente reparable'); material_default=db.Column(db.String(80)); activo=db.Column(db.Boolean, default=True)
 
+class TarifarioReparacion(db.Model):
+    id=db.Column(db.Integer, primary_key=True)
+    modelo_id=db.Column(db.Integer, nullable=False, index=True)
+    componente_id=db.Column(db.Integer, nullable=True)
+    nombre=db.Column(db.String(150), nullable=False, default='')
+    referencia=db.Column(db.String(100), default='')
+    tipo=db.Column(db.String(20), nullable=False, default='Pendiente')
+    precio=db.Column(db.BigInteger, nullable=True)
+    anterior=db.Column(db.BigInteger, nullable=True)
+    cantidad=db.Column(db.Integer, nullable=False, default=1)
+    actualizado=db.Column(db.DateTime, default=datetime.utcnow)
+    __table_args__=(db.UniqueConstraint('modelo_id','componente_id',name='uq_tarifa_reparacion_componente'),)
+
 class OTComponente(db.Model):
     id=db.Column(db.Integer, primary_key=True); ot_id=db.Column(db.Integer, db.ForeignKey('ot.id'), nullable=False); componente_modelo_id=db.Column(db.Integer, db.ForeignKey('componente_modelo.id'))
     nombre=db.Column(db.String(120), nullable=False); codigo=db.Column(db.String(80)); categoria=db.Column(db.String(40), default='Componente reparable')
@@ -2092,6 +2105,56 @@ def maestro_modelo(mid):
         db.session.commit(); audit('Componente de modelo creado',f'{m.marca} {m.modelo}: {c.codigo} {c.nombre}')
         flash('Componente agregado al despiece.'); return redirect(url_for('maestro_modelo',mid=m.id))
     return render_template('maestro_modelo.html',modelo=m,codigo_equipo=codigo_equipo)
+
+@app.route('/maestros/equipos/<int:mid>/tarifario', methods=['GET','POST'])
+@permiso_required('maestros')
+def tarifario_reparacion(mid):
+    if not usuario_actual().es_admin: abort(403)
+    m=db.session.get(ModeloEquipo,mid) or abort(404)
+    componentes=[c for c in m.componentes if c.activo]
+    tarifas=TarifarioReparacion.query.filter_by(modelo_id=mid).order_by(TarifarioReparacion.id).all()
+    por_componente={t.componente_id:t for t in tarifas if t.componente_id is not None}
+    extras=[t for t in tarifas if t.componente_id is None]
+    tipos=['Pendiente','Reparación','Fabricación','Suministro']
+    if request.method=='POST':
+        try:
+            def actualizar(t, clave):
+                tipo=request.form.get('tipo_'+clave,'Pendiente')
+                if tipo not in tipos: raise ValueError('Condición inválida.')
+                raw=request.form.get('precio_'+clave,'').strip()
+                precio=int(raw) if raw else None
+                cantidad=int(request.form.get('cantidad_'+clave,'1'))
+                if (precio is not None and not 0<=precio<=999999999999) or not 1<=cantidad<=100000: raise ValueError('Precio o cantidad fuera de rango.')
+                if t.precio!=precio: t.anterior=t.precio
+                t.precio=precio; t.tipo=tipo; t.cantidad=cantidad; t.actualizado=datetime.utcnow()
+            if request.form.get('accion')=='agregar':
+                nombre=request.form.get('nombre','').strip()
+                referencia=request.form.get('referencia','').strip()
+                if not nombre or len(nombre)>150 or len(referencia)>100: raise ValueError('Revise nombre y referencia.')
+                t=TarifarioReparacion(modelo_id=mid,nombre=nombre,referencia=referencia,tipo='Suministro',cantidad=1)
+                db.session.add(t)
+            elif request.form.get('accion')=='guardar':
+                for c in componentes:
+                    clave='c'+str(c.id)
+                    if 'tipo_'+clave not in request.form: continue
+                    t=por_componente.get(c.id)
+                    if t is None:
+                        t=TarifarioReparacion(modelo_id=mid,componente_id=c.id,nombre=c.nombre)
+                        db.session.add(t)
+                    actualizar(t,clave)
+                for t in extras:
+                    clave='e'+str(t.id)
+                    if 'tipo_'+clave in request.form: actualizar(t,clave)
+            else: raise ValueError('Acción inválida.')
+            db.session.commit(); audit('Tarifario reparación actualizado',f'{m.marca} {m.modelo}')
+            flash('Tarifario actualizado.')
+        except (ValueError,TypeError) as e:
+            db.session.rollback(); flash(str(e))
+        return redirect(url_for('tarifario_reparacion',mid=mid))
+    filas=[('c'+str(c.id),c.codigo or '',c.nombre,por_componente.get(c.id)) for c in componentes]
+    filas += [('e'+str(t.id),t.referencia,t.nombre,t) for t in extras]
+    total=sum((t.precio or 0)*t.cantidad for _,_,_,t in filas if t and t.tipo=='Reparación')
+    return render_template('tarifario_reparacion.html',modelo=m,filas=filas,tipos=tipos,total=total)
 
 @app.route('/maestros/equipos/<int:mid>/editar',methods=['POST'])
 @permiso_required('maestros')

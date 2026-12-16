@@ -1,0 +1,5 @@
+Etapa 1: reemplazar app.py y templates/maestro_modelo.html; agregar templates/tarifario_reparacion.html.
+Respaldar la base antes del despliegue. La tabla tarifario_reparacion se crea mediante el db.create_all existente. No se modifican tablas existentes.
+Acceso: Maestro de equipos > modelo > Tarifario de componentes (administrador).
+Los porcentajes se calculan sobre la suma itemizada de reparación, no sobre un monto contractual externo. Los repuestos se registran por modelo. Guardar cambios antes de agregar un repuesto.
+Pendiente: conexión con cotización web/PDF, OTF, importación/exportación e historial completo. No se ha probado en Render/PostgreSQL.

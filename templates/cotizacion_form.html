@@ -9,30 +9,17 @@
 <label class="wide">Inicio del plazo *<select name="inicio_plazo" required>{% for x in ['Recepción de OC / aprobación','Recepción física del componente','Recepción de materiales del cliente','Fecha acordada con cliente'] %}<option {% if q and q.inicio_plazo==x %}selected{% endif %}>{{x}}</option>{% endfor %}</select></label>
 <label class="wide">Referencia<input name="referencia" value="{{q.referencia if q else ''}}" placeholder="Ej: Informe diagnóstico / NT / solicitud cliente"></label></div>
 <h2>Líneas de cotización</h2><div class="quote-lines">
-<table id="lineas"><thead><tr><th>Componente recibido</th><th>Cantidad</th><th>Precio unitario</th><th>Importe</th><th></th></tr></thead><tbody>
-{% if q %}
-{% for l in q.lineas %}
-<tr><td><select class="componente-select" name="componente_id[]" required>
-<option value="" {% if not l.descripcion %}selected{% endif %} disabled>Seleccione componente</option>
-{% for c in componentes_recibidos %}
-<option value="{{c.id}}" {% if c.nombre|trim|lower == l.descripcion|trim|lower or ('REPARACIÓN ' ~ c.nombre)|lower == l.descripcion|trim|lower %}selected{% endif %}>{{c.nombre}}</option>
-{% endfor %}
-</select></td><td><input class="qty" name="cantidad[]" type="number" min="0.01" step="0.01" value="{{l.cantidad}}" required></td><td><input class="price" name="precio[]" type="number" min="0" step="1" value="{{l.precio_unitario}}" required></td><td class="line-total">$ 0</td><td><button type="button" class="iconbtn" onclick="this.closest('tr').remove();calc()">×</button></td></tr>
-{% endfor %}
-{% else %}
-{% for c in componentes_recibidos %}
-<tr><td><select class="componente-select" name="componente_id[]" required>
-{% for opt in componentes_recibidos %}<option value="{{opt.id}}" {% if opt.id==c.id %}selected{% endif %}>{{opt.nombre}}</option>{% endfor %}
-</select></td><td><input class="qty" name="cantidad[]" type="number" min="0.01" step="0.01" value="1" required></td><td><input class="price" name="precio[]" type="number" min="0" step="1" value="0" required></td><td class="line-total">$ 0</td><td><button type="button" class="iconbtn" onclick="this.closest('tr').remove();calc()">×</button></td></tr>
-{% endfor %}
-{% endif %}
-{% if not componentes_recibidos %}<tr><td colspan="5" class="muted">No hay componentes recibidos registrados en esta OT.</td></tr>{% endif %}
+<table id="lineas"><thead><tr><th>Componente / repuesto</th><th>Cantidad</th><th>Precio unitario</th><th>Importe</th><th></th></tr></thead><tbody>
+{% if q %}{% for l in q.lineas %}<tr><td><select class="componente-select" name="componente_id[]" required>{% for o in opciones %}<option value="{{o.id}}" {% if o.id=='hist:' ~ l.id %}selected{% endif %}>{{o.nombre}}</option>{% endfor %}</select></td><td><input class="qty" name="cantidad[]" type="number" min="0.01" step="0.01" value="{{l.cantidad}}" required></td><td><input class="price" name="precio[]" type="number" min="0" step="1" value="{{l.precio_unitario}}" required></td><td class="line-total"></td><td><button type="button" onclick="this.closest('tr').remove();calc()">×</button></td></tr>{% endfor %}
+{% else %}{% for o in opciones if not o.extra %}<tr><td><select class="componente-select" name="componente_id[]" required>{% for x in opciones %}<option value="{{x.id}}" {% if x.id==o.id %}selected{% endif %}>{{x.nombre}}</option>{% endfor %}</select></td><td><input class="qty" name="cantidad[]" type="number" min="0.01" step="0.01" value="{{o.cantidad}}" required></td><td><input class="price" name="precio[]" type="number" min="0" step="1" value="{{o.precio}}" required></td><td class="line-total"></td><td><button type="button" onclick="this.closest('tr').remove();calc()">×</button></td></tr>{% endfor %}{% endif %}
 </tbody></table><button type="button" class="linkbtn" onclick="addLine()">+ Agregar producto / servicio</button></div>
 <label>Notas / condiciones<textarea name="notas" rows="4">{{q.notas if q else ''}}</textarea></label></section>
 <aside class="card totals"><h3>TOTALES</h3><div><span>Subtotal</span><b id="subtotal">$ 0</b></div><div><span>Descuento</span><b id="descuento">$ 0</b></div><div><span>Neto</span><b id="neto">$ 0</b></div><div><span>IVA 19%</span><b id="iva">$ 0</b></div><div class="grand"><span>Total</span><b id="total">$ 0</b></div><button class="btn" name="accion" value="guardar">Guardar presupuesto</button><button class="btn primary" name="accion" value="enviar">Guardar como enviado</button></aside></form>
 <script>
-const componentes={{ componentes_recibidos|map(attribute='id')|list|tojson }};
-const nombres={{ componentes_recibidos|map(attribute='nombre')|list|tojson }};
+const opciones={{opciones|tojson}};
+const componentes=opciones.filter(o=>!o.id.startsWith('hist:')).map(o=>o.id);
+const nombres=componentes.map(id=>opciones.find(o=>o.id===id).nombre);
+function aplicar(sel){const o=opciones.find(x=>x.id===sel.value);if(!o)return;const r=sel.closest('tr');r.querySelector('.qty').value=o.cantidad;r.querySelector('.price').value=o.precio;calc();}
 const money=n=>'$ '+Math.round(n).toLocaleString('es-CL');
 function calc(){
  let s=0;
@@ -59,8 +46,9 @@ function addLine(){
  const sel=r.querySelector('select');
  componentes.forEach((id,i)=>sel.add(new Option(nombres[i],String(id))));
  document.querySelector('#lineas tbody').appendChild(r);
- calc();
+ aplicar(sel);
 }
+document.getElementById('lineas').addEventListener('change',e=>{if(e.target.matches('.componente-select'))aplicar(e.target);});
 document.getElementById('lineas').addEventListener('input',calc);
 document.getElementById('discount').addEventListener('input',calc);
 calc();

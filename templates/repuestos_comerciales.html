@@ -1,0 +1,9 @@
+{% extends 'base.html' %}{% block c %}
+<h1>{{ 'Tarifario de repuestos comerciales' if tarifario else 'Maestro de repuestos comerciales' }}</h1>
+<form method="get"><input name="buscar" value="{{buscar}}" placeholder="Buscar tipo, marca o referencia"><button>Buscar</button></form>
+{% macro campos(r) %}{% for k,label in [('tipo','Tipo'),('marca','Marca'),('referencia','Referencia'),('material','Material'),('dimensiones','Dimensiones')] %}<label>{{label}}<input name="{{k}}" value="{{r[k] if r else ''}}" {% if k in ['tipo','referencia'] %}required{% endif %}></label>{% endfor %}{% endmacro %}
+{% if not tarifario %}<section class="card"><h2>Nuevo repuesto</h2><form method="post" class="formgrid"><input type="hidden" name="csrf" value="{{csrf}}">{{campos(none)}}<button name="accion" value="guardar">Crear repuesto</button></form><p>Ejemplos: RODAMIENTO, RETÉN, O-RING, SELLO MECÁNICO. Puede ingresar nuevos tipos.</p></section>{% endif %}
+{% for r in filas %}<section class="card"><h3>RC-{{'%06d'|format(r.id)}} · {{r.tipo}} {{r.marca}} {{r.referencia}}</h3>
+<form method="post" class="formgrid"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="id" value="{{r.id}}">
+{% if tarifario %}<label>Precio anterior: {{r.anterior if r.anterior is not none else '—'}}</label><label>Precio actual neto CLP<input type="number" min="0" max="999999999999" name="precio" value="{{r.precio if r.precio is not none else ''}}" required></label><button name="accion" value="precio">Guardar precio</button>{% else %}{{campos(r)}}<button name="accion" value="guardar">Guardar edición</button><button name="accion" value="eliminar" formnovalidate onclick="return confirm('¿Desactivar repuesto?')">Eliminar</button>{% endif %}</form></section>{% endfor %}
+{% endblock %}

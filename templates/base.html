@@ -31,7 +31,7 @@
       <div class="rp-subpanel rp-subpanel-buttons" data-rp-panel="ingenieria" hidden>
         {% if usuario_actual.puede('ingenieria') %}<a href="{{url_for('ingenieria_lista')}}">Informes de Ingeniería</a>{% endif %}
         {% if usuario_actual.puede('cotizaciones') %}<a href="{{url_for('fab_cotizaciones')}}">Cotización de componentes nuevos</a>{% endif %}
-        {% if usuario_actual.es_admin %}<a href="{{url_for('fabricacion_maestro')}}">Maestro de fabricación</a><a href="{{url_for('fabricacion_tarifario')}}">Tarifario de fabricación</a>{% endif %}
+        {% if usuario_actual.es_admin %}<a href="{{url_for('fabricacion_maestro')}}">Maestro de fabricación</a><a href="{{url_for('fabricacion_tarifario')}}">Tarifario de fabricación</a><a href="/ingenieria/repuestos-comerciales">Repuestos comerciales</a><a href="/ingenieria/repuestos-comerciales/tarifario">Tarifario de repuestos comerciales</a>{% endif %}
       </div>
       <div class="rp-subpanel rp-subpanel-buttons" data-rp-panel="comercial" hidden>
         {% if usuario_actual.puede('clientes') %}<a href="{{url_for('clientes')}}">Clientes</a>{% endif %}

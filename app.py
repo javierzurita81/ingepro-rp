@@ -3520,9 +3520,46 @@ def cotizacion_pdf(qid):
     story += [cab,Spacer(1,14)]
     meta=[[Paragraph('<b>Cliente</b>',styles['BodyText']),q.cliente],[Paragraph('<b>OT</b>',styles['BodyText']),ot.numero],[Paragraph('<b>Equipo</b>',styles['BodyText']),ot.equipo],[Paragraph('<b>Fecha</b>',styles['BodyText']),q.fecha.strftime('%d/%m/%Y')],[Paragraph('<b>Validez</b>',styles['BodyText']),q.validez_hasta.strftime('%d/%m/%Y') if q.validez_hasta else '-'],[Paragraph('<b>Tiempo de ejecución</b>',styles['BodyText']),f'{q.plazo_ejecucion_cantidad or "-"} {q.plazo_ejecucion_unidad or ""}']]
     mt=Table(meta,colWidths=[120,390]); mt.setStyle(TableStyle([('GRID',(0,0),(-1,-1),.4,colors.lightgrey),('BACKGROUND',(0,0),(0,-1),colors.HexColor('#eef3f7')),('PADDING',(0,0),(-1,-1),6)])); story += [mt,Spacer(1,14)]
-    data=[['DESCRIPCIÓN','CANT.','PRECIO UNITARIO','SUBTOTAL']]
-    for l in q.lineas: data.append([Paragraph(l.descripcion,styles['BodyText']),f'{l.cantidad:g}',f'$ {l.precio_unitario:,.0f}'.replace(',','.'),f'$ {l.cantidad*l.precio_unitario:,.0f}'.replace(',','.')])
-    t=Table(data,colWidths=[270,55,95,90],repeatRows=1); t.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#0b6596')),('TEXTCOLOR',(0,0),(-1,0),colors.white),('GRID',(0,0),(-1,-1),.4,colors.grey),('ALIGN',(1,1),(-1,-1),'RIGHT'),('PADDING',(0,0),(-1,-1),6)])); story += [t,Spacer(1,10)]
+    # V8.22: misma clasificación que el editor; conservar líneas históricas ambiguas.
+    grupos_por_id={o['id']:o['grupo'] for o in opciones_cotizacion(ot,q)
+                   if o['id'].startswith('hist:')}
+    grupos=[('reparacion','COMPONENTES DE REPARACIÓN','#e5efe6','#28663a'),
+            ('fabricacion','COMPONENTES DE FABRICACIÓN','#fff0df','#a65d15'),
+            ('comercial','REPUESTOS COMERCIALES','#e2ecf9','#245b99'),
+            ('historico','OTROS COMPONENTES / HISTÓRICOS','#f0f1f2','#454545')]
+    def moneda_pdf(valor):
+        return f'$ {valor:,.0f}'.replace(',','.')
+    for clave, etiqueta, fondo, tinta in grupos:
+        lineas=[l for l in sorted(q.lineas,key=lambda l:(l.orden or 0,l.id))
+                if grupos_por_id.get('hist:'+str(l.id),'historico')==clave]
+        if not lineas: continue
+        data=[['DESCRIPCIÓN','CANT.','PRECIO UNITARIO','SUBTOTAL'],[etiqueta,'','','']]
+        for l in lineas:
+            data.append([Paragraph(xml_escape(l.descripcion or ''),styles['BodyText']),
+                         f'{l.cantidad:g}',moneda_pdf(l.precio_unitario),
+                         moneda_pdf(l.cantidad*l.precio_unitario)])
+        data.append(['Subtotal '+etiqueta.lower(),'','',
+                     moneda_pdf(sum(l.cantidad*l.precio_unitario for l in lineas))])
+        t=Table(data,colWidths=[270,55,95,90],repeatRows=2)
+        t.setStyle(TableStyle([
+            ('BACKGROUND',(0,0),(-1,0),colors.HexColor('#0b6596')),
+            ('TEXTCOLOR',(0,0),(-1,0),colors.white),
+            ('GRID',(0,0),(-1,-1),.4,colors.grey),
+            ('ALIGN',(1,2),(-1,-1),'RIGHT'),
+            ('VALIGN',(0,0),(-1,-1),'MIDDLE'),
+            ('SPAN',(0,1),(-1,1)),
+            ('BACKGROUND',(0,1),(-1,1),colors.HexColor(fondo)),
+            ('TEXTCOLOR',(0,1),(-1,1),colors.HexColor(tinta)),
+            ('FONTNAME',(0,1),(-1,1),'Helvetica-Bold'),
+            ('SPAN',(0,-1),(2,-1)),
+            ('BACKGROUND',(0,-1),(-1,-1),colors.HexColor('#f5f6f7')),
+            ('FONTNAME',(0,-1),(-1,-1),'Helvetica-Bold'),
+            ('NOSPLIT',(0,-2),(-1,-1)),
+            ('TOPPADDING',(0,0),(-1,-1),4),
+            ('BOTTOMPADDING',(0,0),(-1,-1),4),
+        ]))
+        story += [t,Spacer(1,6)]
+    story.append(Spacer(1,4))
     totals=[['Subtotal',f'$ {q.subtotal:,.0f}'.replace(',','.')], [f'Descuento {q.descuento_pct or 0:g}%',f'- $ {q.descuento:,.0f}'.replace(',','.')],['Neto',f'$ {q.neto:,.0f}'.replace(',','.')],['IVA 19%',f'$ {q.iva:,.0f}'.replace(',','.')],['TOTAL',f'$ {q.total:,.0f}'.replace(',','.')]]
     tt=Table(totals,colWidths=[120,120],hAlign='RIGHT'); tt.setStyle(TableStyle([('GRID',(0,0),(-1,-1),.4,colors.grey),('ALIGN',(1,0),(1,-1),'RIGHT'),('BACKGROUND',(0,-1),(-1,-1),colors.HexColor('#0b6596')),('TEXTCOLOR',(0,-1),(-1,-1),colors.white),('PADDING',(0,0),(-1,-1),6)])); story += [tt,Spacer(1,14)]
     story += [Paragraph(f'<b>Condiciones de pago:</b> {q.plazo_pago}',styles['BodyText']),Paragraph(f'<b>Inicio del plazo:</b> {q.inicio_plazo}',styles['BodyText'])]

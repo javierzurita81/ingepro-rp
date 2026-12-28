@@ -3563,7 +3563,17 @@ def cotizacion_pdf(qid):
     totals=[['Subtotal',f'$ {q.subtotal:,.0f}'.replace(',','.')], [f'Descuento {q.descuento_pct or 0:g}%',f'- $ {q.descuento:,.0f}'.replace(',','.')],['Neto',f'$ {q.neto:,.0f}'.replace(',','.')],['IVA 19%',f'$ {q.iva:,.0f}'.replace(',','.')],['TOTAL',f'$ {q.total:,.0f}'.replace(',','.')]]
     tt=Table(totals,colWidths=[120,120],hAlign='RIGHT'); tt.setStyle(TableStyle([('GRID',(0,0),(-1,-1),.4,colors.grey),('ALIGN',(1,0),(1,-1),'RIGHT'),('BACKGROUND',(0,-1),(-1,-1),colors.HexColor('#0b6596')),('TEXTCOLOR',(0,-1),(-1,-1),colors.white),('PADDING',(0,0),(-1,-1),6)])); story += [tt,Spacer(1,14)]
     story += [Paragraph(f'<b>Condiciones de pago:</b> {q.plazo_pago}',styles['BodyText']),Paragraph(f'<b>Inicio del plazo:</b> {q.inicio_plazo}',styles['BodyText'])]
-    if q.referencia: story.append(Paragraph(f'<b>Referencia:</b> {q.referencia}',styles['BodyText']))
+    # Referencia automática desde la OT: priorizar número de parte y usar OT cliente si falta.
+    numero_parte=(ot.numero_parte or '').strip()
+    ot_cliente=(ot.ot_cliente or '').strip()
+    referencia_ot=numero_parte or ot_cliente
+    if referencia_ot:
+        etiqueta='Número de parte' if numero_parte else 'OT cliente'
+        story.append(Paragraph(f'<b>Referencia – {etiqueta}:</b> {xml_escape(referencia_ot)}',styles['BodyText']))
+    referencia_manual=(q.referencia or '').strip()
+    if referencia_manual and referencia_manual.casefold()!=referencia_ot.casefold():
+        etiqueta='Referencia adicional' if referencia_ot else 'Referencia'
+        story.append(Paragraph(f'<b>{etiqueta}:</b> {xml_escape(referencia_manual)}',styles['BodyText']))
     if q.notas: story.append(Paragraph(f'<b>Notas:</b> {q.notas}',styles['BodyText']))
     if q.estado=='Anulada': story.append(Paragraph('<b>COTIZACIÓN ANULADA</b>',styles['Heading2']))
     doc.build(story); buf.seek(0)

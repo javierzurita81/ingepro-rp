@@ -1,6 +1,7 @@
 from pathlib import Path
 import os, json, subprocess, tempfile, secrets, shutil, sqlite3, re, unicodedata, hashlib, math
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, timedelta, timezone
+from zoneinfo import ZoneInfo
 from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, session, abort, send_file
 from flask_sqlalchemy import SQLAlchemy
@@ -639,13 +640,18 @@ def logout(): session.clear(); return redirect(url_for('login'))
 
 # V8.10: filtros y etiquetas del visor, sin modificar estados persistidos.
 OT_FILTROS_LOGISTICOS = {
+    'Despacho pendiente': ('despacho', 'DESPACHO PENDIENTE'),
     'Despachada completa': ('despacho', 'DESPACHADA COMPLETA'),
     'Despachada incompleta': ('despacho', 'DESPACHADA INCOMPLETA'),
+    'Recepción pendiente': ('entrega', 'RECEPCIÓN PENDIENTE'),
     'Entrega conforme completa': ('entrega', 'ENTREGADA COMPLETA'),
     'Entrega conforme incompleta': ('entrega', 'ENTREGADA INCOMPLETA'),
+    'Entrega rechazada por cliente': ('entrega', 'ENTREGA RECHAZADA POR CLIENTE'),
 }
 
 def ot_coincide_estado(fila, filtro):
+    if filtro == 'Aprobadas (todas las etapas)':
+        return fila['aprobado']
     if filtro in OT_FILTROS_LOGISTICOS:
         campo, valor = OT_FILTROS_LOGISTICOS[filtro]
         return fila['logistica'][campo] == valor
@@ -658,6 +664,35 @@ def ot_etiqueta_logistica(valor):
 @app.template_filter('ot_etiqueta_logistica')
 def ot_etiqueta_logistica_template(valor):
     return ot_etiqueta_logistica(valor)
+
+def fecha_aprobacion_chile(fecha):
+    if fecha is None:
+        return None
+    # Las fechas de aprobación existentes se almacenan en UTC.
+    if fecha.tzinfo is None:
+        fecha=fecha.replace(tzinfo=timezone.utc)
+    return fecha.astimezone(ZoneInfo('America/Santiago'))
+
+def filtrar_ordenar_control_ot(filas, estado='', despacho='', entrega='', orden=''):
+    # Condición, despacho y recepción son independientes y se combinan con AND.
+    if estado:
+        filas=[r for r in filas if ot_coincide_estado(r,estado)]
+    if despacho:
+        filas=[r for r in filas if r['logistica']['despacho']==despacho]
+    if entrega:
+        filas=[r for r in filas if r['logistica']['entrega']==entrega]
+    # Por defecto, la cola de aprobaciones se atiende desde la más antigua.
+    if orden=='aprobacion' or (orden!='ingreso' and estado in ('Aprobada','Aprobadas (todas las etapas)')):
+        conocidas=[r for r in filas if r['fecha_aprobacion'] is not None]
+        sin_fecha=[r for r in filas if r['fecha_aprobacion'] is None]
+        conocidas.sort(key=lambda r:(r['fecha_aprobacion'].timestamp(),r['ot'].id))
+        filas=conocidas+sin_fecha
+    return filas
+
+def filtros_control_ot():
+    return dict(buscar=request.args.get('buscar',''), filtro=request.args.get('estado',''),
+                filtro_despacho=request.args.get('despacho',''), filtro_entrega=request.args.get('entrega',''),
+                orden=request.args.get('orden',''))
 
 def listado_control_ot():
     """Listado administrativo de OT con los mismos filtros para pantalla y Excel."""
@@ -686,7 +721,9 @@ def listado_control_ot():
         elif q: estado='Cotizada'
         elif diag: estado='Diagnosticada'
         else: estado='En diagnóstico'
-        filas.append(dict(ot=o,cot=q,estado=estado,precio=q.neto if q else None,logistica=logistica[o.id]))
+        fecha_aprobacion=fecha_aprobacion_chile(q.fecha_aprobacion) if aprobado else None
+        filas.append(dict(ot=o,cot=q,estado=estado,precio=q.neto if q else None,logistica=logistica[o.id],
+                          aprobado=aprobado,fecha_aprobacion=fecha_aprobacion))
     buscar=(request.args.get('buscar') or '').strip().casefold()
     filtro=(request.args.get('estado') or '').strip()
     if buscar:
@@ -707,9 +744,10 @@ def listado_control_ot():
                     q.numero if q else '',*guias_por_ot.get(o.id,()))
             return buscar in ' '.join(str(valor or '') for valor in campos).casefold()
         filas=[r for r in filas if coincide_busqueda(r)]
-    if filtro:
-        filas=[r for r in filas if ot_coincide_estado(r, filtro)]
-    return filas
+    return filtrar_ordenar_control_ot(filas, filtro,
+        (request.args.get('despacho') or '').strip(),
+        (request.args.get('entrega') or '').strip(),
+        (request.args.get('orden') or '').strip())
 
 @app.route('/')
 @login_required
@@ -717,7 +755,7 @@ def index():
     filas=listado_control_ot()
     if es_supervisor():
         for f in filas: f['precio']=None; f['cot']=None
-    return render_template('index.html',filas=filas,buscar=request.args.get('buscar',''),filtro=request.args.get('estado',''))
+    return render_template('index.html',filas=filas,**filtros_control_ot())
 
 @app.route('/diagnosticos')
 @permiso_required('diagnostico')
@@ -739,7 +777,7 @@ def control_general_ot():
     filas=listado_control_ot()
     if es_supervisor():
         for f in filas: f['precio']=None; f['cot']=None
-    return render_template('index.html',filas=filas,buscar=request.args.get('buscar',''),filtro=request.args.get('estado',''),solo_ot=True)
+    return render_template('index.html',filas=filas,solo_ot=True,**filtros_control_ot())
 
 @app.route('/ot/exportar-excel')
 @permiso_required('ingreso')
@@ -749,11 +787,12 @@ def exportar_ot_excel():
     from openpyxl import Workbook
     from openpyxl.styles import Font,PatternFill,Alignment
     wb=Workbook(); ws=wb.active; ws.title='Control OT'
-    columnas=['OT INGEPRO','Fecha ingreso','Cliente','Equipo','Componente','Serie','OT cliente','Guía despacho','Cotización','Fecha cotización','Precio neto CLP','Estado','Fecha envío cotización','Enviado por','Enviado a','Fecha entrega faena','Recibido por','Revisado faena INGEPRO','Condición de despacho','Condición de entrega']
+    columnas=['OT INGEPRO','Fecha ingreso','Cliente','Equipo','Componente','Serie','OT cliente','Guía despacho','Cotización','Fecha cotización','Precio neto CLP','Estado','Fecha envío cotización','Enviado por','Enviado a','Fecha entrega faena','Recibido por','Revisado faena INGEPRO','Condición de despacho','Condición de entrega','Fecha aprobación']
     ws.append(columnas)
     for r in listado_control_ot():
         o=r['ot']; q=r['cot']
-        ws.append([o.numero,o.fecha.date() if o.fecha else None,o.cliente,o.equipo,o.componente,o.serie,getattr(o,'ot_cliente',None),o.guia,q.numero if q else None,q.fecha.date() if q and q.fecha else None,r['precio'],r['estado'],o.fecha_envio_cotizacion,o.enviado_por,o.enviado_a,o.fecha_entrega_faena,o.recibido_por,o.revisado_faena_por,ot_etiqueta_logistica(r['logistica']['despacho']),ot_etiqueta_logistica(r['logistica']['entrega'])])
+        ws.append([o.numero,o.fecha.date() if o.fecha else None,o.cliente,o.equipo,o.componente,o.serie,getattr(o,'ot_cliente',None),o.guia,q.numero if q else None,q.fecha.date() if q and q.fecha else None,r['precio'],r['estado'],o.fecha_envio_cotizacion,o.enviado_por,o.enviado_a,o.fecha_entrega_faena,o.recibido_por,o.revisado_faena_por,ot_etiqueta_logistica(r['logistica']['despacho']),ot_etiqueta_logistica(r['logistica']['entrega']),r['fecha_aprobacion'].date() if r['fecha_aprobacion'] else None])
+        ws.cell(ws.max_row,21).number_format='dd/mm/yyyy'
     for c in ws[1]: c.font=Font(bold=True,color='FFFFFF');c.fill=PatternFill('solid',fgColor='17365D');c.alignment=Alignment(wrap_text=True)
     colores={'Despachada completa':('DDEBF7','2457CE'),
              'Entrega conforme completa':('E2F0D9','375623'),
@@ -3496,14 +3535,22 @@ def cotizacion_estado(qid):
     q=db.session.get(Cotizacion,qid) or abort(404); nuevo=request.form.get('estado')
     if q.estado=='Anulada': return redirect(url_for('ver_cotizacion',qid=q.id))
     if nuevo in ['Presupuesto','Presupuesto enviado','Aprobada','Rechazada']:
-        q.estado=nuevo; ot=db.session.get(OT,q.ot_id)
+        anterior=q.estado
+        ot=db.session.get(OT,q.ot_id)
         if nuevo=='Aprobada':
             if not ((ot.diagnostico or '').strip() or ot.hallazgos):
                 flash('No se puede aprobar una reparación sin diagnóstico registrado.')
                 return redirect(url_for('ver_cotizacion',qid=q.id))
-            ot.aprobacion='Aprobada'; ot.estado='Aprobada / Reparación'; q.fecha_aprobacion=datetime.utcnow(); q.fecha_comprometida=sumar_plazo(date.today(),q.plazo_ejecucion_cantidad,q.plazo_ejecucion_unidad); ot.fecha_comprometida=q.fecha_comprometida
+            # Solo registrar la transición real; pulsar Aprobada otra vez no cambia fechas.
+            if anterior!='Aprobada':
+                q.fecha_aprobacion=datetime.utcnow()
+                q.fecha_comprometida=sumar_plazo(date.today(),q.plazo_ejecucion_cantidad,q.plazo_ejecucion_unidad)
+                ot.fecha_comprometida=q.fecha_comprometida
+                ot.estado='Aprobada / Reparación'
+            ot.aprobacion='Aprobada'
         elif nuevo=='Rechazada': ot.aprobacion='Rechazada'; ot.estado='Cotización rechazada'
         elif nuevo=='Presupuesto enviado': ot.estado='Cotización enviada'
+        q.estado=nuevo
         db.session.commit(); audit('Estado cotización',f'{q.numero}: {nuevo}')
     return redirect(url_for('ver_cotizacion',qid=q.id))
 

@@ -231,3 +231,7 @@ header.rp-header .rp-tab-nav.rp-home-active .rp-subnav{display:none!important}
  header.rp-header .brand b{font-size:15px!important}
  .module-grid .module-card{min-height:108px!important}
 }
+
+/* V8.25: único fondo de estado especial en el visor OT; sin alterar el diseño. */
+.ot-compact-panel .ot-list-table td.ot-entrega-pendiente{background:#dcfce7}
+.ot-compact-panel .ot-list-table td.ot-entrega-pendiente .ot-list-state{color:#dc2626}

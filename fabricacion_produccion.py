@@ -1,4 +1,4 @@
-"""Control operativo de fabricación V8.28. Tablas nuevas; no altera el maestro."""
+"""Control operativo de fabricación V8.29. Matriz directa, sin bloqueo por cobertura de stock."""
 import json
 import secrets
 import unicodedata
@@ -58,7 +58,7 @@ def preparar(general, lotes):
         raise ValueError('Conserve y ordene: Revisión de planimetría, Verificación de stock, Compra de material y Recepción de material.')
     for p in g:
         if p['clave']==oblig[3] and p['opcional']:
-            raise ValueError('La recepción/cobertura de material debe registrarse obligatoriamente.')
+            raise ValueError('La recepción de material debe mantenerse como paso obligatorio.')
     lk = [p['clave'] for p in l]
     if 'CONTROL DE CALIDAD' not in lk or not lk or lk[-1]!='EMBALAJE':
         raise ValueError('Conserve Control de calidad y Embalaje; Embalaje debe ser la última etapa del lote.')
@@ -193,29 +193,83 @@ def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Plan
     def registrar(control,u,detalle):
         db.session.add(FabProdEvento(orden_id=control.id,fecha=ahora(),usuario=u.nombre,usuario_id=u.id,detalle=detalle))
 
-    def etapas(control,ambito):
-        return [p for p in leer(control.pasos_json) if p['ambito']==ambito]
+    def etapas(control,ambito=None):
+        return [p for p in leer(control.pasos_json) if ambito is None or p['ambito']==ambito]
 
-    def terminado(lote,pasos):
-        return listo(leer(lote.estados_json),pasos)
+    def estados_lote(control,lote):
+        # Compatibilidad V8.28: cada lote hereda el estado general histórico,
+        # solo hasta que se modifica su propia celda. No se elimina el historial.
+        pasos=etapas(control)
+        generales={p['id'] for p in pasos if p['ambito']=='general'}
+        propios=leer(lote.estados_json)
+        anteriores={k:v.copy() for k,v in leer(control.general_json).items() if k in generales}
+        # Antes, una recepción parcial autorizaba comenzar únicamente lotes
+        # cuyo material estaba cubierto. Conservar ese avance por lote legado.
+        recepcion=next((p['id'] for p in pasos if p['clave']=='RECEPCION DE MATERIAL'),None)
+        if recepcion and recepcion not in propios and control.material>0 and any(
+                k not in generales and v.get('estado') in ('En ejecución','Terminado','No aplica')
+                for k,v in propios.items()):
+            r=anteriores.get(recepcion,{})
+            if r.get('estado')=='En ejecución':
+                anteriores[recepcion]={**r,'estado':'Terminado'}
+        return {**anteriores,**propios}
 
-    def estado_lote(lote,pasos):
+    def terminado(control,lote,pasos=None):
+        if lote.despacho or lote.stock_fecha: return True
+        return listo(estados_lote(control,lote),pasos if pasos is not None else etapas(control))
+
+    def estado_lote(control,lote,pasos=None):
         if lote.stock_fecha: return 'Ingresado a stock'
         if lote.recepcion: return 'Entregado'
         if lote.despacho: return 'Despachado'
-        if terminado(lote,pasos): return 'Terminado'
-        if leer(lote.estados_json): return 'En fabricación'
+        if terminado(control,lote,pasos): return 'Terminado'
+        if any(v.get('estado')!='Pendiente' for v in estados_lote(control,lote).values()): return 'En ejecución'
         return 'Pendiente'
 
-    def resumen(control):
-        pasos=etapas(control,'lote')
-        filas=[dict(l=l,estado=estado_lote(l,pasos),estados=leer(l.estados_json),
-                    avance=round(100*sum(resuelto(leer(l.estados_json),p) for p in pasos)/len(pasos))) for l in control.lotes]
-        return dict(filas=filas, fabricadas=sum(l.cantidad for l in control.lotes if terminado(l,pasos)),
-                    listas=sum(l.cantidad for l in control.lotes if terminado(l,pasos) and not l.despacho and not l.stock_fecha),
+    def modelo_control(control):
+        partes=[x.strip() for x in control.descripcion.split('|')]
+        if len(partes)>=5 and partes[2]: return partes[2]
+        componente=db.session.get(Componente,control.componente_id)
+        modelo=db.session.get(Catalogo,componente.modelo) if componente else None
+        return modelo.nombre if modelo else control.codigo
+
+    # Abreviaturas del diseño aprobado; las etapas personalizadas también tienen sigla.
+    ABREV={'REVISION DE PLANIMETRIA':'PL','VERIFICACION DE STOCK':'ST','COMPRA DE MATERIAL':'CM',
+           'RECEPCION DE MATERIAL':'RM','PROGRAMACION CNC':'PC','CORTE DE MATERIAL':'CT',
+           'PREMECANIZADO':'PM','LIBERACION DE TENSIONES':'LT','MECANIZADO CILINDRICO':'TO',
+           'MECANIZADO DE ROSCAS':'RO','FRESADO':'FR','RECTIFICADO':'RE',
+           'DESBARBADO Y LIMPIEZA':'LI','CONTROL DE CALIDAD':'CC','ROTULADO':'RT',
+           'PROTECCION SUPERFICIAL':'PS','EMBALAJE':'EM','MECANIZADO INTERIOR':'MI',
+           'MECANIZADO EXTERIOR':'ME','MECANIZADO DE RANURAS':'MR','RECTIFICADO O PULIDO':'RP',
+           'MECANIZADO DE LABERINTOS':'ML','FRESADO Y PERFORACIONES':'FP','ARMADO':'AR',
+           'MECANIZADO PRINCIPAL':'MP','TERMINACION':'TE'}
+    def columnas(pasos):
+        usados=set()
+        resultado=[]
+        for p in pasos:
+            sigla=ABREV.get(p['clave']) or ''.join(x[0] for x in p['clave'].split() if x not in ('DE','DEL','Y'))[:3] or p['clave'][:2]
+            if len(sigla)==1: sigla=p['clave'][:2]
+            base=sigla; n=2
+            while sigla in usados:
+                sigla=base[:2]+str(n); n+=1
+            usados.add(sigla); resultado.append({**p,'sigla':sigla})
+        return resultado
+
+    def resumen(control,o=None):
+        pasos=etapas(control)
+        modelo=modelo_control(control)
+        filas=[]
+        for l in control.lotes:
+            estados=estados_lote(control,l)
+            estado=estado_lote(control,l,pasos)
+            puede=(not l.despacho and not l.stock_fecha
+                   and (not control.usa_plan or (o and o.estado in (ESTADOS[2],ESTADOS[3],ESTADOS[4]))))
+            filas.append(dict(c=control,l=l,modelo=modelo,estado=estado,estados=estados,editable=bool(puede),
+                              avance=100 if l.despacho or l.stock_fecha else round(100*sum(resuelto(estados,p) for p in pasos)/len(pasos))))
+        return dict(filas=filas, fabricadas=sum(r['l'].cantidad for r in filas if r['estado'] in ('Terminado','Despachado','Entregado','Ingresado a stock')),
+                    listas=sum(r['l'].cantidad for r in filas if r['estado']=='Terminado'),
                     despachadas=sum(l.cantidad for l in control.lotes if l.despacho),
                     entregadas=sum(l.cantidad for l in control.lotes if l.recepcion),
-                    asignadas=sum(l.cantidad for l in control.lotes if leer(l.estados_json)),
                     ingresadas=sum(l.cantidad for l in control.lotes if l.stock_fecha),
                     distribuidas=sum(l.cantidad for l in control.lotes))
 
@@ -224,13 +278,15 @@ def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Plan
         control=FabControl.query.filter_by(otf_id=o.id).first()
         if not control: return
         db.session.flush()
-        datos=resumen(control)
+        datos=resumen(control,o)
         anterior=o.estado
         plan_ok=not any(not p.terminada for p in o.procesos if not p.no_aplica)
         if datos['fabricadas']==control.cantidad and plan_ok:
             o.estado=ESTADOS[4]
             if datos['despachadas']==control.cantidad: o.estado=ESTADOS[5]
             if datos['entregadas']==control.cantidad: o.estado=ESTADOS[6]
+        elif o.estado==ESTADOS[4] and datos['fabricadas']<control.cantidad:
+            o.estado=ESTADOS[3]
         o.guia=', '.join(dict.fromkeys(l.guia for l in control.lotes if l.guia))[:180] or None
         o.despacho=max((l.despacho for l in control.lotes if l.despacho),default=None) if datos['despachadas']==control.cantidad else None
         o.recepcion=max((l.recepcion for l in control.lotes if l.recepcion),default=None) if datos['entregadas']==control.cantidad else None
@@ -274,16 +330,24 @@ def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Plan
         u=acceso()
         buscar=request.args.get('buscar','').strip()
         filtro=request.args.get('estado','')
-        filas=[]
+        grupos={}
+        sin_lotes=[]
         for c in FabControl.query.order_by(FabControl.id.desc()).all():
             o=db.session.get(Orden,c.otf_id) if c.otf_id else None
             if not all(p in normal(' '.join((c.numero,c.codigo,c.descripcion,c.cliente or '',c.referencia or '',c.motivo,o.numero if o else ''))) for p in normal(buscar).split()): continue
-            d=resumen(c)
+            d=resumen(c,o)
             estado=('Ingresada a stock' if d['ingresadas']==c.cantidad else 'Entregada' if d['entregadas']==c.cantidad
                     else 'Despachada' if d['despachadas']==c.cantidad else 'Terminada' if d['fabricadas']==c.cantidad else 'En producción')
             if filtro and filtro!=estado: continue
-            filas.append(dict(o=o,c=c,d=d,estado=estado))
-        return vista('fabricacion_produccion.html',filas=filas,admin=u.es_admin,buscar=buscar,filtro=filtro)
+            if not d['filas']:
+                sin_lotes.append(c)
+                continue
+            cols=columnas(etapas(c))
+            clave=(c.tipo,tuple((p['id'],p['clave'],p['opcional']) for p in cols))
+            grupo=grupos.setdefault(clave,dict(tipo=c.tipo,pasos=cols,filas=[]))
+            grupo['filas'].extend(d['filas'])
+        return vista('fabricacion_produccion.html',grupos=list(grupos.values()),sin_lotes=sin_lotes,
+                     admin=u.es_admin,buscar=buscar,filtro=filtro)
 
     def lote_de(control):
         ident=request.form.get('lote_id',type=int)
@@ -293,61 +357,46 @@ def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Plan
 
     def avanzar(control,o,u):
         accion=request.form.get('accion')
-        general=etapas(control,'general')
-        pasos=etapas(control,'lote')
-        g=leer(control.general_json)
-        if accion=='material':
-            p=next(p for p in general if p['clave']=='RECEPCION DE MATERIAL')
-            prev=general[:general.index(p)]
-            if not listo(g,prev): raise ValueError('Cierre las etapas anteriores a la recepción.')
-            if request.form.get('material_anterior',type=int)!=control.material:
-                raise ValueError('La recepción fue actualizada; revise el saldo antes de registrar.')
-            cantidad=request.form.get('cantidad_material',type=int)
-            ref=request.form.get('referencia','').strip()
-            if cantidad is None or cantidad<=0 or cantidad>control.cantidad-control.material or not ref or len(ref)>250:
-                raise ValueError('Ingrese unidades de cobertura y referencia válida, sin superar el saldo.')
-            control.material+=cantidad
-            estado='Terminado' if control.material==control.cantidad else 'En ejecución'
-            g[p['id']]=dict(estado=estado,usuario=u.nombre,fecha=local(ahora()),nota=ref)
-            control.general_json=guardar(g)
-            registrar(control,u,f'Recepción/material habilitado: +{cantidad}; acumulado {control.material}/{control.cantidad}. Ref.: {ref}')
-            return
-        if accion in ('iniciar','terminar','no_aplica'):
-            ambito=request.form.get('ambito')
-            if ambito not in ('general','lote'): raise ValueError('Ámbito inválido.')
-            lote=lote_de(control) if ambito=='lote' else None
-            if lote and (lote.despacho or lote.stock_fecha): raise ValueError('El lote despachado no puede modificarse.')
-            lista=pasos if lote else general
-            datos=leer(lote.estados_json) if lote else g
-            p=next((p for p in lista if p['id']==request.form.get('paso')),None)
-            if not p or p['clave']=='RECEPCION DE MATERIAL': raise ValueError('Etapa inválida.')
-            # Evita que una recarga o doble pulsación cambie un estado distinto al visto.
+        pasos=etapas(control)
+        if accion in ('material','stock'):
+            raise ValueError('Control de existencias suspendido. Registre los pasos directamente en la matriz.')
+        if accion in ('alternar','iniciar','terminar','no_aplica','reabrir'):
+            if request.form.get('ambito')!='lote': raise ValueError('Actualice la condición directamente en la fila del lote.')
+            lote=lote_de(control)
+            if lote.despacho or lote.stock_fecha: raise ValueError('El lote liberado no puede modificarse.')
+            datos=estados_lote(control,lote)
+            p=next((p for p in pasos if p['id']==request.form.get('paso')),None)
+            if not p: raise ValueError('Etapa inválida.')
             anterior=datos.get(p['id'],{}).get('estado','Pendiente')
-            if request.form.get('anterior')!=anterior: raise ValueError('La etapa fue actualizada. Recargue.')
-            if anterior in ('Terminado','No aplica') or (accion=='iniciar' and anterior!='Pendiente'):
-                raise ValueError('La etapa está cerrada o ya iniciada.')
-            if accion=='no_aplica' and (not p['opcional'] or anterior!='Pendiente'):
-                raise ValueError('Solo se puede omitir una etapa opcional pendiente.')
-            # Una recepción parcial habilita actividades posteriores y lotes hasta la cobertura recibida.
-            def general_ok(s): return control.material>0 if s['clave']=='RECEPCION DE MATERIAL' else resuelto(g,s)
-            if not all((resuelto(datos,s) if lote else general_ok(s)) for s in lista[:lista.index(p)]):
-                raise ValueError('Primero cierre las etapas anteriores.')
-            if lote:
-                if not all(general_ok(s) for s in general): raise ValueError('Complete los procesos generales antes de iniciar lotes.')
-                if not datos and resumen(control)['asignadas']+lote.cantidad>control.material:
-                    raise ValueError('Material disponible insuficiente para este lote completo.')
-                if o and control.usa_plan:
-                    if o.estado not in (ESTADOS[2],ESTADOS[3]): raise ValueError('Complete la planificación OTF antes de iniciar los lotes.')
-                if o and o.estado in ESTADOS[:3]: 
-                    previo=o.estado; o.estado=ESTADOS[3]
-                    registrar_otf(o,u,'Inicio de producción por lotes: '+previo+' → '+o.estado)
-            estado={'iniciar':'En ejecución','terminar':'Terminado','no_aplica':'No aplica'}[accion]
+            if request.form.get('anterior')!=anterior: raise ValueError('La etapa fue actualizada. Revise su nueva condición.')
+            if accion=='alternar':
+                estado={'Pendiente':'En ejecución','En ejecución':'Terminado','Terminado':'No aplica' if p['opcional'] else 'Pendiente','No aplica':'Pendiente'}.get(anterior)
+            elif accion=='no_aplica':
+                if not p['opcional'] or anterior not in ('Pendiente','En ejecución','Terminado'): raise ValueError('Solo se puede omitir una etapa opcional.')
+                estado='No aplica'
+            elif accion=='reabrir':
+                if anterior not in ('Terminado','No aplica'): raise ValueError('La etapa no está cerrada.')
+                estado='Pendiente'
+            else:
+                if anterior not in ('Pendiente','En ejecución') or (accion=='iniciar' and anterior!='Pendiente'):
+                    raise ValueError('La etapa está cerrada o ya iniciada.')
+                estado={'iniciar':'En ejecución','terminar':'Terminado'}[accion]
+            if not estado: raise ValueError('Condición inválida.')
+            # Sin bloqueo por stock, material ni orden de pasos; se conserva la
+            # planificación de OTF vinculada y el candado de lotes despachados.
+            if o and control.usa_plan and o.estado not in (ESTADOS[2],ESTADOS[3],ESTADOS[4]):
+                raise ValueError('Complete la planificación OTF antes de iniciar los lotes.')
+            if o and o.estado in ESTADOS[:3] and estado!='Pendiente':
+                previo=o.estado; o.estado=ESTADOS[3]
+                registrar_otf(o,u,'Inicio de producción por lotes: '+previo+' → '+o.estado)
+            # Fijar los estados heredados en el lote antes de modificar su celda.
+            for etapa in pasos:
+                datos.setdefault(etapa['id'],{'estado':'Pendiente'})
             datos[p['id']]=dict(estado=estado,usuario=u.nombre,fecha=local(ahora()))
-            if lote: lote.estados_json=guardar(datos)
-            else: control.general_json=guardar(datos)
-            registrar(control,u,f"{'Lote '+str(lote.numero).zfill(3) if lote else 'General'} · {p['nombre']}: {anterior} → {estado}")
+            lote.estados_json=guardar(datos)
+            registrar(control,u,f"Lote {lote.numero:03d} · {p['nombre']}: {anterior} → {estado}")
             return
-        if accion in ('despachar','recibir','stock'):
+        if accion in ('despachar','recibir'):
             if not u.es_admin: abort(403)
             ids=request.form.getlist('lotes')
             if not ids or len(ids)!=len(set(ids)): raise ValueError('Seleccione al menos un lote.')
@@ -355,23 +404,12 @@ def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Plan
             if len(seleccion)!=len(ids): raise ValueError('Selección de lotes inválida.')
             dia=date.fromisoformat(request.form.get('fecha',''))
             if dia<control.fecha or dia>dia_hoy(): raise ValueError('Fecha fuera del período de la fabricación.')
-            if (control.motivo=='Stock') != (accion=='stock'):
-                raise ValueError('Use el registro que corresponde al motivo de fabricación.')
-            if accion=='stock':
-                ref=request.form.get('referencia','').strip()
-                if not ref or len(ref)>180: raise ValueError('Ingrese referencia de ingreso a stock.')
-                if any(l.stock_fecha or not terminado(l,pasos) for l in seleccion): raise ValueError('Seleccione lotes terminados no ingresados a stock.')
-                embalaje=next(p for p in pasos if p['clave']=='EMBALAJE')
-                if any(dia<datetime.strptime(leer(l.estados_json)[embalaje['id']]['fecha'],'%d-%m-%Y %H:%M').date() for l in seleccion):
-                    raise ValueError('Fecha anterior al embalaje.')
-                for l in seleccion:
-                    l.stock_ref=ref; l.stock_fecha=dia
-                    registrar(control,u,f'Lote {l.numero:03d} · {l.cantidad} un. · Ingreso a stock {ref} · {dia}')
-                return
+            if control.motivo=='Stock':
+                raise ValueError('Las fabricaciones para stock solo registran producción por ahora.')
             if accion=='despachar':
                 guia=request.form.get('guia','').strip()
                 if not guia or len(guia)>180: raise ValueError('Ingrese el número de guía.')
-                if any(l.despacho or not terminado(l,pasos) for l in seleccion):
+                if any(l.despacho or not terminado(control,l,pasos) for l in seleccion):
                     raise ValueError('Solo pueden despacharse lotes terminados, con calidad y embalaje.')
                 # No registrar una fecha previa a la liberación/embalaje efectivamente registrado.
                 embalaje=next(p for p in pasos if p['clave']=='EMBALAJE')
@@ -415,7 +453,10 @@ def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Plan
             raise ValueError('La distribución supera la cantidad total o el máximo de 500 lotes.')
         ultimo=max((l.numero for l in anteriores),default=0)
         for n,cantidad in enumerate(partes,ultimo+1):
-            db.session.add(FabLote(orden_id=control.id,numero=n,cantidad=cantidad,estados_json='{}'))
+            # Lotes nuevos comienzan pendientes, incluso si esta fabricación
+            # antigua conserva estados generales de V8.28.
+            inicial={p['id']:{'estado':'Pendiente'} for p in etapas(control,'general')}
+            db.session.add(FabLote(orden_id=control.id,numero=n,cantidad=cantidad,estados_json=guardar(inicial)))
         registrar(control,u,f'Generación de {len(partes)} lotes (L-{ultimo+1:03d} a L-{ultimo+len(partes):03d}) · {sum(partes)} unidades.')
 
     @app.route('/fabricacion/produccion/nueva',methods=['GET','POST'])
@@ -503,18 +544,7 @@ def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Plan
             except (ValueError,IntegrityError) as e:
                 db.session.rollback(); flash(str(e) if isinstance(e,ValueError) else 'No se pudo guardar; revise los datos.')
             return redirect(url_for('fab_produccion_ver',ident=ident))
-        datos=resumen(control)
-        generales,pasos=etapas(control,'general'),etapas(control,'lote')
-        gen=leer(control.general_json)
-        def general_ok(p): return control.material>0 if p['clave']=='RECEPCION DE MATERIAL' else resuelto(gen,p)
-        habilita_general={p['id']:all(general_ok(a) for a in generales[:i]) for i,p in enumerate(generales)}
-        habilita_lotes={}
-        for r in datos['filas']:
-            l=r['l']; est=r['estados']
-            puede=(not l.despacho and not l.stock_fecha and all(general_ok(p) for p in generales)
-                   and (est or datos['asignadas']+l.cantidad<=control.material)
-                   and (not control.usa_plan or (o and o.estado in (ESTADOS[2],ESTADOS[3]))))
-            habilita_lotes[l.id]={p['id']:bool(puede and all(resuelto(est,a) for a in pasos[:i])) for i,p in enumerate(pasos)}
-        return vista('fabricacion_produccion.html',o=o,c=control,d=datos,
-                     generales=generales,pasos=pasos,gen=gen,habilita_general=habilita_general,habilita_lotes=habilita_lotes,
+        datos=resumen(control,o)
+        pasos=columnas(etapas(control))
+        return vista('fabricacion_produccion.html',o=o,c=control,d=datos,pasos=pasos,
                      admin=u.es_admin,hoy=dia_hoy(),historial=FabProdEvento.query.filter_by(orden_id=control.id).order_by(FabProdEvento.id.desc()).all(),local=local)

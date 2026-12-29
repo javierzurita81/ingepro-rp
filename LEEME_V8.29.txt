@@ -1,0 +1,47 @@
+INGEPRO RP – V8.29 | CONTROL DE PRODUCCIÓN FABRICACIÓN
+Actualización incremental sobre V8.28 instalada.
+
+INSTALACIÓN
+1. Respalde el repositorio y la base PostgreSQL de Render.
+2. Extraiga el ZIP y copie los archivos en la raíz de su repositorio GitHub,
+   respetando las carpetas templates/ y static/. Reemplace los existentes.
+3. Suba en un único commit y deje que Render despliegue. No cambie DATABASE_URL,
+   no borre la base ni reinstale V8.28. No se agregan ni eliminan tablas/columnas.
+4. Recargue con Ctrl+F5. El encabezado RP debe indicar V8.29.
+
+CONTROL DE PRODUCCIÓN FABRICACIÓN
+- Producción > Control de Producción Fabricación.
+- Vista de ancho completo: una fila compacta por lote. Lote/FAB, motivo y referencia
+  OC/contrato/stock, modelo, unidades, todas las etapas abreviadas y avance.
+- Si hay fabricaciones con procedimientos distintos, se agrupan por tipo y secuencia
+  para conservar los nombres y el orden de cada procedimiento. Las fabricaciones
+  del mismo procedimiento se ven juntas. El enlace del lote abre su fabricación.
+- Las etapas generales y las etapas de proceso se muestran en LA MISMA FILA.
+- Pulse una casilla: rojo (Pendiente) → amarillo (En ejecución) → verde (Terminado).
+  En la etapa opcional: verde → gris (No aplica) → rojo. En la obligatoria,
+  verde → rojo. Puede corregir antes del despacho. Calidad y embalaje continúan
+  obligatorios. El sistema registra responsable y fecha de cada cambio.
+- El nombre completo se muestra en el título de cada casilla o encabezado.
+  Puede abrir “Ver nombres de las etapas” para consultar las siglas.
+- El control de existencias se difiere: no se solicita cobertura de material,
+  no se valida stock para avanzar, y no se registran nuevos ingresos a stock.
+  El motivo Stock se conserva. La recepción de material es solo una etapa.
+- Los procesos pueden actualizarse individualmente sin exigir cerrar los anteriores.
+  Mantiene el bloqueo de OTF con planificación requerida y bloquea lotes liberados.
+- Despachos y entregas parciales se encuentran al abrir la fabricación y desplegar
+  “Despachos y entregas parciales”. Se exige terminar o declarar No aplica en todas
+  las etapas aplicables antes de despachar; no se modifican guías históricas.
+- Las cantidades, lotes, procedimientos y estados de V8.28 se conservan.
+  Las condiciones generales compartidas anteriores se muestran inicialmente en cada
+  lote y las actualizaciones son independientes. En un lote ya iniciado de V8.28,
+  la recepción parcial se considera cubierta si el control anterior había autorizado
+  su inicio con material disponible. No se cambia el registro histórico compartido.
+  Lotes nuevos comienzan pendientes. No se modifica el maestro ni la base real.
+
+VALIDACIÓN
+Pruebas Flask/SQLite con simulación de V8.28 (112A20, 10 un., lotes 3/1/6):
+matriz 17 pasos, avance independiente, cuatro estados, recepción sin stock,
+permiso supervisor, CSRF, rechazo de datos obsoletos, despacho y bloqueo de lote,
+filtrado y fabricación nueva por stock. Sintaxis JavaScript verificada.
+No se desplegó en Render ni se comprobó en navegador real; comprobar aspecto
+en PC/tablet (preferentemente horizontal). No se modificó la base PostgreSQL real.

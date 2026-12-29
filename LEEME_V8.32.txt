@@ -1,0 +1,36 @@
+INGEPRO RP · V8.32 — CORRECCIÓN ERROR 500 TARIFARIO DE FABRICACIÓN
+Requisito: V8.30 o intento de actualización V8.31.
+
+CAUSA CONFIRMADA EN EL LOG DE RENDER:
+jinja2.exceptions.UndefinedError: 'filtros' is undefined
+La plantilla del tarifario V8.31 fue cargada, pero la ruta que la ejecutó
+no le entregó los datos nuevos de filtros. Es una incompatibilidad entre
+la plantilla nueva y el backend que está ejecutándose en Render.
+
+INSTALACIÓN IMPORTANTE:
+Extraer este ZIP. Confirmar todos los archivos en GitHub en un solo commit,
+respetando sus rutas. No crear una carpeta adicional V8.32.
+  RAÍZ:       fabricacion.py
+  templates/: base.html, fabricacion_tarifario.html
+  static/:    fabricacion_tarifario.css, fabricacion_tarifario.js
+El archivo fabricacion.py debe quedar en el mismo nivel de app.py.
+Comprobar que Render despliega el commit que incluye ese archivo, junto
+con la plantilla y los estáticos. No borrar ninguna base de datos.
+No requiere migraciones.
+
+Esta actualización contiene todos los cambios del tarifario V8.31:
+formato compacto, columnas fijas, detalle al pinchar código/modelo/marca,
+edición de precios, filtros y paginación.
+La plantilla nueva también admite la ruta antigua: si durante un
+despliegue parcial aún no recibe filtros, mostrará búsqueda, edición y
+paginación en lugar de error 500, con un mensaje explicativo. Los filtros
+avanzados se habilitan al completar el despliegue del backend.
+No se ha cambiado la lógica de precios existente ni el historial; se
+mantienen los registros de fabricación y el acceso exclusivo al admin.
+
+Pruebas locales satisfactorias (Flask/SQLite):
+- Backend nuevo + plantilla nueva: filtros, búsqueda, paginación,
+  detalle, permisos, CSRF, edición, precios anteriores e historial.
+- Backend anterior + plantilla V8.32: render sin error 500, búsqueda,
+  paginación, edición e historial.
+No se ha desplegado directamente en Render ni verificado su commit real.

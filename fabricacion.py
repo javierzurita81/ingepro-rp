@@ -185,7 +185,7 @@ def instalar(app, db, login_required, usuario_actual):
         inicio=(pagina-1)*por_pagina
         def enlace(n): return url_for('fabricacion_tarifario',**{**filtros,'pagina':n})
         respuesta=make_response(render_template('fabricacion_tarifario.html',filas=filas[inicio:inicio+por_pagina],
-            filtros=filtros,tipos=tipos,marcas=marcas,total=total,desde=inicio+1 if total else 0,
+            filtros=filtros,buscar=filtros['buscar'],tipos=tipos,marcas=marcas,total=total,desde=inicio+1 if total else 0,
             hasta=min(total,inicio+por_pagina),pagina=pagina,paginas=paginas,
             anterior=enlace(pagina-1) if pagina>1 else '',siguiente=enlace(pagina+1) if pagina<paginas else '',
             csrf=session['fab_csrf']))

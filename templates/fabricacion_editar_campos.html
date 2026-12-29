@@ -1,0 +1,48 @@
+<section class="fp-card fp-board-secondary fp-editor-card" id="fp-editar">
+  <details>
+    <summary>✎ Editar fabricación y cantidades</summary>
+    <form method="post" action="{{url_for('fab_produccion_ver',ident=c.id)}}" class="fp-correccion" id="fp-correccion">
+      <input type="hidden" name="csrf" value="{{csrf}}">
+      <input type="hidden" name="accion" value="editar_fabricacion">
+      <input type="hidden" name="edicion_token" value="{{edicion_token}}">
+      <div class="fp-correccion-fields">
+        <label>Motivo
+          <select name="motivo" required>
+            {% for m in ['Orden de compra','Contrato','Stock'] if not o or m!='Stock' %}
+              <option value="{{m}}" {% if c.motivo==m %}selected{% endif %}>{{m}}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Nº OC / Contrato / Referencia
+          <input name="referencia" maxlength="180" value="{{c.referencia or ''}}" {% if c.motivo!='Stock' %}required{% endif %}>
+        </label>
+        <label>Cliente
+          <input name="cliente" maxlength="120" value="{{c.cliente or ''}}" {% if o %}readonly{% endif %}>
+        </label>
+        <label>Cantidad total
+          <input type="number" name="cantidad_total" min="1" max="1000000" step="1" value="{{c.cantidad}}" required {% if o %}readonly{% endif %}>
+        </label>
+      </div>
+      {% if o %}<p class="fp-muted">Cantidad total y cliente de esta fabricación vinculados a {{o.numero}}. La corrección de referencia solo afecta al registro de producción, no a la cotización ni a la OTF.</p>{% endif %}
+      <h3>Cantidades por lote</h3>
+      <div class="fp-correccion-lotes">
+        {% for r in d.filas %}
+        {% set bloqueado=r.l.despacho or r.l.recepcion or r.l.stock_fecha %}
+        <label class="fp-correccion-lote">
+          <span>L-{{'%03d'|format(r.l.numero)}} <small>{{r.estado}}</small></span>
+          <input name="cantidad_lote_{{r.l.id}}" type="number" min="1" max="1000000" step="1" value="{{r.l.cantidad}}" required data-cantidad-lote data-original="{{r.l.cantidad}}" data-avance="{{1 if r.estado!='Pendiente' else 0}}" {% if bloqueado %}readonly title="Cantidad protegida: lote ya liberado"{% endif %}>
+        </label>
+        {% else %}<p class="fp-muted">Aún no hay lotes. Podrá agregarlos después de corregir el total.</p>{% endfor %}
+      </div>
+      <div class="fp-correccion-balance" aria-live="polite">
+        <span>Total a fabricar: <b id="fp-edit-total">{{c.cantidad}}</b></span>
+        <span>Asignadas a lotes: <b id="fp-edit-suma">{{d.distribuidas}}</b></span>
+        <span>Saldo por distribuir: <b id="fp-edit-saldo">{{c.cantidad-d.distribuidas}}</b></span>
+      </div>
+      <label class="fp-toggle fp-avance-confirm" id="fp-edit-confirm"><input type="checkbox" name="confirmar_avances" value="1"> Confirmo que los avances ya registrados corresponden a las cantidades corregidas.</label>
+      <p class="fp-muted">Los avances y números de lote se conservan. Las cantidades de lotes despachados o ingresados a stock no se pueden alterar.</p>
+      <p class="fp-edit-error" id="fp-edit-error" role="status"></p>
+      <div class="fp-inline"><button class="fp-primary" id="fp-edit-save" type="submit">Guardar correcciones</button><a class="fp-link" href="{{url_for('fab_produccion_ver',ident=c.id)}}">Cancelar</a></div>
+    </form>
+  </details>
+</section>

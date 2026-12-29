@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% block c %}
-<link rel="stylesheet" href="{{url_for('static',filename='fabricacion_produccion.css',v='8.29')}}">
+<link rel="stylesheet" href="{{url_for('static',filename='fabricacion_produccion.css',v='8.30.2')}}">
 {% set clases={'Pendiente':'pending','En ejecución':'running','Terminado':'done','No aplica':'na'} %}
 {% set simbolos={'Pendiente':'·','En ejecución':'◷','Terminado':'✓','No aplica':'–'} %}
 {% macro csrf_field() %}<input type="hidden" name="csrf" value="{{csrf}}">{% endmacro %}
@@ -28,11 +28,11 @@
     </tr></thead>
     <tbody>
       {% for r in filas %}
-      <tr id="fp-row-{{r.l.id}}">
+      <tr id="fp-row-{{r.l.id}}" {% if r.completa %}class="fp-completa"{% endif %}>
         <td class="fp-ident"><a href="{{url_for('fab_produccion_ver',ident=r.c.id)}}" title="{{r.c.numero}} · Lote {{r.l.numero}} · Ver fabricación y despachos">L-{{'%03d'|format(r.l.numero)}} <small>#{{'%05d'|format(r.c.id)}}</small></a></td>
-        <td class="fp-motivo" title="{{r.c.motivo}} · {{r.c.referencia or 'Sin referencia'}}">{% if r.c.motivo=='Orden de compra' %}OC{% else %}{{r.c.motivo}}{% endif %}{% if r.c.referencia %} <span>{{r.c.referencia}}</span>{% endif %}</td>
+        <td class="fp-motivo" title="{{r.c.motivo}} · {{r.c.referencia or 'Sin referencia'}}">{% if admin %}<a class="fp-edit-cell" href="{{url_for('fab_produccion_ver',ident=r.c.id,_anchor='fp-editar')}}" title="Editar motivo y referencia de {{r.c.numero}}">{% endif %}{% if r.c.motivo=='Orden de compra' %}OC{% else %}{{r.c.motivo}}{% endif %}{% if r.c.referencia %} <span>{{r.c.referencia}}</span>{% endif %}{% if admin %}</a>{% endif %}</td>
         <td class="fp-modelo" title="{{r.c.descripcion}}">{{r.modelo}}</td>
-        <td class="fp-un">{{r.l.cantidad}}</td>
+        <td class="fp-un">{% if admin %}<a class="fp-edit-cell" href="{{url_for('fab_produccion_ver',ident=r.c.id,_anchor='fp-editar')}}" title="Editar cantidades de {{r.c.numero}}">{{r.l.cantidad}}</a>{% else %}{{r.l.cantidad}}{% endif %}</td>
         {% for p in pasos %}<td class="fp-stage-td">{{ciclo(p,r)}}</td>{% endfor %}
         <td class="fp-avance" title="{{r.estado}}"><strong>{{r.avance}}%</strong>{% if not r.editable %}<small>{{r.estado}}</small>{% endif %}</td>
       </tr>
@@ -45,14 +45,26 @@
 <div class="fp fp-board">
   <div class="fp-head">
     <div><h1>CONTROL DE PRODUCCIÓN FABRICACIÓN</h1></div>
-    <div class="fp-inline">{% if c is defined %}<a class="fp-link" href="{{url_for('fab_produccion_lista')}}">Volver al listado</a>{% endif %}{% if admin %}<a class="fp-link" href="{{url_for('fab_procedimientos')}}">Maestro de procedimientos</a><a class="fp-link" href="{{url_for('fab_produccion_nueva')}}">+ Nueva fabricación</a>{% endif %}</div>
+    <div class="fp-inline">{% if c is defined %}<a class="fp-link" href="{{url_for('fab_produccion_lista')}}">Volver al listado</a>{% if admin %}<a class="fp-link fp-edit-link" href="#fp-editar">✎ Editar fabricación</a>{% endif %}{% endif %}{% if admin %}<a class="fp-link" href="{{url_for('fab_procedimientos')}}">Maestro de procedimientos</a><a class="fp-link" href="{{url_for('fab_produccion_nueva')}}">+ Nueva fabricación</a>{% endif %}</div>
   </div>
   <div class="fp-status" id="fp-status" role="status" aria-live="polite"></div>
   {% if c is not defined %}
-  <form method="get" class="fp-inline fp-filters fp-board-filters">
-    <input name="buscar" value="{{buscar}}" placeholder="Buscar fabricación, cliente, modelo, OC o contrato" aria-label="Buscar">
-    <select name="estado" aria-label="Estado"><option value="">Todas las condiciones</option>{% for s in ['En producción','Terminada','Despachada','Entregada','Ingresada a stock'] %}<option {% if filtro==s %}selected{% endif %}>{{s}}</option>{% endfor %}</select>
-    <button type="submit" class="fp-primary">Filtrar</button><a href="{{url_for('fab_produccion_lista')}}">Limpiar</a>
+  <form method="get" class="fp-inline fp-filters fp-board-filters fp-filtros-oc">
+    <label class="fp-filtro-buscar">Buscar<input name="buscar" value="{{buscar}}" placeholder="Fabricación, cliente, modelo, OC" aria-label="Buscar"></label>
+    <label class="fp-filtro-ref">OC / Contrato / Stock<select name="referencia" aria-label="OC, contrato o stock">
+      <option value="" {% if not ref_filtro %}selected{% endif %}>Todas las referencias</option>
+      {% for ref in referencias %}<option value="{{ref.id}}" {% if ref_filtro==ref.id %}selected{% endif %}>{{ref.etiqueta}}</option>{% endfor %}
+    </select></label>
+    <label>Componente<select name="tipo"><option value="">Todos</option>{% for t in tipos %}<option {% if tipo_filtro==t %}selected{% endif %}>{{t}}</option>{% endfor %}</select></label>
+    <label>Modelo<select name="modelo"><option value="">Todos</option>{% for m in modelos %}<option {% if modelo_filtro==m %}selected{% endif %}>{{m}}</option>{% endfor %}</select></label>
+    <label>Condición del lote<select name="estado" aria-label="Condición del lote">
+      <option value="">Todas las condiciones</option>
+      {% for s in ['En espera','En ejecución','Terminado','No aplica','Despachado','Entregado','Ingresado a stock'] %}<option {% if filtro==s %}selected{% endif %}>{{s}}</option>{% endfor %}
+      {% if filtro=='En producción' %}<option selected>En producción</option>{% endif %}
+    </select></label>
+    <label>Condición de OC<select name="oc_estado"><option value="">Todas</option><option value="completa" {% if oc_estado=='completa' %}selected{% endif %}>OC completa</option><option value="incompleta" {% if oc_estado=='incompleta' %}selected{% endif %}>OC incompleta</option></select></label>
+    <label>Filas / pág.<select name="por_pagina">{% for n in [10,15,25,50] %}<option {% if por_pagina==n %}selected{% endif %}>{{n}}</option>{% endfor %}</select></label>
+    <div class="fp-filtro-acciones"><button type="submit" class="fp-primary">Filtrar</button><a href="{{url_for('fab_produccion_lista',referencia='')}}">Limpiar</a></div>
   </form>
   {% else %}
   <div class="fp-title">{{c.numero}} · {{c.codigo}} · {{c.cantidad}} UNIDADES</div>
@@ -62,14 +74,22 @@
   </div>
   {% if c.usa_plan and o and o.estado in ['OTF creada','En planificación'] %}<p class="fp-notice">Para esta fabricación vinculada a OTF, complete su <a href="{{url_for('fab_otf_ver',ident=o.id)}}">planificación</a> antes de actualizar los lotes.</p>{% endif %}
   {% endif %}
-  <div class="fp-legend fp-board-legend"><span class="fp-dot fp-pending">Pendiente</span><span class="fp-dot fp-running">En ejecución</span><span class="fp-dot fp-done">Terminado</span><span class="fp-dot fp-na">No aplica</span><small>Pinche una casilla para cambiar la condición. N/A solo en etapas opcionales.</small></div>
+  <div class="fp-legend fp-board-legend"><span class="fp-dot fp-pending">Pendiente</span><span class="fp-dot fp-running">En ejecución</span><span class="fp-dot fp-done">Terminado</span><span class="fp-dot fp-na">No aplica</span><span class="fp-dot fp-completa-leyenda">Fabricación completa (100%)</span><small>Pinche una casilla para cambiar la condición. N/A solo en etapas opcionales.{% if admin %} Pinche la OC o cantidad para editar.{% endif %}</small></div>
   {% if c is not defined %}
-    {% for grupo in grupos %}
-      <section class="fp-card fp-board-card"><div class="fp-board-group">{{grupo.tipo}}</div>{{matriz(grupo.pasos,grupo.filas)}}</section>
-    {% else %}<p class="fp-muted">No hay lotes para este filtro. {% if admin %}Ingrese una fabricación o agregue sus lotes.{% endif %}</p>{% endfor %}
-    {% if sin_lotes %}<div class="fp-card"><b>Fabricaciones sin lotes asignados</b>{% for c in sin_lotes %}<p><a href="{{url_for('fab_produccion_ver',ident=c.id)}}">{{c.numero}} · {{c.descripcion}} · {{c.cantidad}} un.</a></p>{% endfor %}</div>{% endif %}
+    <div id="fp-list-resultados">
+      {% if seleccion %}<div class="fp-board-summary fp-oc-resumen"><span>{{seleccion.etiqueta}}{% if seleccion.motivo=='Orden de compra' %} · <b class="{{'fp-oc-completa' if seleccion.completa else ''}}">{{'OC completa' if seleccion.completa else 'OC incompleta'}}</b>{% endif %}</span><span>Total fabricación: <b>{{seleccion.total}} un.</b></span><span>Fabricadas: <b>{{seleccion.fabricadas}} un.</b></span><span>Lotes: <b>{{seleccion.lotes}}</b></span></div>{% endif %}
+      {% for grupo in grupos %}
+        {% if grupo.sin_lote is defined %}<div class="fp-card fp-board-secondary"><b>{{grupo.info.etiqueta}} · Sin lotes asignados</b> · <a href="{{url_for('fab_produccion_ver',ident=grupo.sin_lote.id)}}">{{grupo.sin_lote.numero}} · {{grupo.sin_lote.descripcion}} · {{grupo.sin_lote.cantidad}} un.</a></div>
+        {% else %}<section class="fp-card fp-board-card"><div class="fp-board-group">{{grupo.tipo}} · {{grupo.info.etiqueta}}{% if grupo.info.motivo=='Orden de compra' %}<span class="fp-oc-etiqueta">{{'OC completa' if grupo.info.completa else 'OC incompleta'}}</span>{% endif %}</div>{{matriz(grupo.pasos,grupo.filas)}}</section>{% endif %}
+      {% else %}<p class="fp-muted">No hay lotes para este filtro. Cambie la condición o referencia.{% if admin %} También puede ingresar una fabricación o agregar sus lotes.{% endif %}</p>{% endfor %}
+      <div class="fp-pagination">
+        <span>Mostrando {{desde}}–{{hasta}} de {{total}} registros</span>
+        <div class="fp-inline">{% if anterior %}<a class="fp-link" href="{{anterior}}">‹ Anterior</a>{% endif %}<span>Pág. {{pagina}} de {{paginas}}</span>{% if siguiente %}<a class="fp-link" href="{{siguiente}}">Siguiente ›</a>{% endif %}</div>
+      </div>
+    </div>
   {% else %}
-    <section class="fp-card fp-board-card"><div class="fp-board-group">Lotes de fabricación</div>{{matriz(pasos,d.filas)}}</section>
+    <section class="fp-card fp-board-card" id="fp-detalle-matriz"><div class="fp-board-group">Lotes de fabricación</div>{{matriz(pasos,filas_matriz)}}</section>
+    {% if admin %}{% include 'fabricacion_editar_campos.html' %}{% endif %}
     {% if admin and d.distribuidas<c.cantidad %}
     <section class="fp-card"><details><summary>Agregar lotes · saldo {{c.cantidad-d.distribuidas}} unidades</summary>
       <form method="post" class="fp-edit" data-lot-form data-max="{{c.cantidad-d.distribuidas}}" data-start="{{d.filas|length+1}}">
@@ -100,6 +120,7 @@
     <section id="fp-historial" class="fp-card fp-board-secondary"><details><summary>Historial de avances ({{historial|length}} registros)</summary><div class="fp-scroll"><table class="fp-table"><thead><tr><th>Fecha Chile</th><th>Responsable</th><th>Registro</th></tr></thead><tbody>{% for h in historial %}<tr><td>{{local(h.fecha)}}</td><td>{{h.usuario}}</td><td>{{h.detalle}}</td></tr>{% endfor %}</tbody></table></div></details></section>
   {% endif %}
 </div>
-<script src="{{url_for('static',filename='fabricacion_lotes.js',v='8.29')}}"></script>
-<script src="{{url_for('static',filename='fabricacion_matriz.js',v='8.29')}}"></script>
+<script src="{{url_for('static',filename='fabricacion_lotes.js',v='8.30.2')}}"></script>
+<script src="{{url_for('static',filename='fabricacion_matriz.js',v='8.30.2')}}"></script>
+<script src="{{url_for('static',filename='fabricacion_editar.js',v='8.30.2')}}"></script>
 {% endblock %}

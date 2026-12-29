@@ -1,4 +1,4 @@
-/* INGEPRO RP V8.31 — mismo estilo compacto de Control de Producción. */
+/* INGEPRO RP V8.32 — mismo estilo compacto de Control de Producción. */
 main:has(.tarifario-fab){width:100%!important;max-width:none!important;box-sizing:border-box;margin:12px auto!important;padding:0 8px!important;min-width:0}
 .tarifario-fab{width:100%;max-width:100%;min-width:0;margin:0 auto;color:#25313d;font-size:12px;box-sizing:border-box}
 .tarifario-fab h1{font-size:20px;line-height:1.25;margin:0 0 4px}
@@ -57,3 +57,5 @@ main:has(.tarifario-fab){width:100%!important;max-width:none!important;box-sizin
 .tarifario-fab .tf-dialog dd{margin:0;white-space:normal;overflow-wrap:anywhere}
 @media(max-width:900px){.tarifario-fab .tf-table th,.tarifario-fab .tf-table td{padding:3px 4px;font-size:11px}.tarifario-fab .tf-table th{font-size:10px}.tarifario-fab .tf-edit{padding:3px 4px;font-size:10px}.tarifario-fab .tf-col-codigo{width:23%}.tarifario-fab .tf-col-modelo{width:18%}.tarifario-fab .tf-col-marca{width:13%}.tarifario-fab .tf-col-precio,.tarifario-fab .tf-col-anterior{width:15%}}
 @media(max-width:550px){main:has(.tarifario-fab){padding:0 3px!important}.tarifario-fab h1{font-size:16px}.tarifario-fab .tf-table th,.tarifario-fab .tf-table td{padding:3px 2px;font-size:9px}.tarifario-fab .tf-table th{font-size:9px}.tarifario-fab .tf-edit span{display:none}.tarifario-fab .tf-actions{gap:1px}.tarifario-fab .tf-save,.tarifario-fab .tf-cancel{width:46%;font-size:11px}.tarifario-fab .tf-price-form input{font-size:9px;padding:2px}.tarifario-fab .tf-dialog dl{grid-template-columns:85px minmax(0,1fr)}}
+
+.tarifario-fab .tf-version-notice{background:#fff2d0;color:#805b09;border:1px solid #e9ce8b;border-radius:4px;padding:6px 8px;font-size:11px;margin:0 0 8px}

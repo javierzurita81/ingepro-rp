@@ -1,0 +1,34 @@
+INGEPRO RP · V8.31 — TARIFARIO DE FABRICACIÓN COMPACTO
+Requisito: V8.30 instalada (con filtros de producción y lotes azules).
+
+INSTALACIÓN
+Extraer este ZIP y reemplazar/agregar los archivos en sus mismas rutas
+del repositorio GitHub. Confirmar los cambios y desplegar en Render.
+No borrar la base de datos ni cambiar configuraciones.
+No se requieren nuevas tablas ni migraciones.
+
+CAMBIOS
+- Se usa todo el ancho disponible del RP en el tarifario de fabricación.
+- Una fila compacta por componente, con siete columnas: código, modelo,
+  marca, versión, precio actual, precio anterior y editar.
+- Ancho fijo relativo por columna. Los textos largos no ensanchan la tabla.
+  Pinchar código, modelo, marca o un precio abre el detalle completo;
+  también se puede leer el texto pasando el puntero.
+- Filtros combinables: búsqueda (código/modelo/marca/material/tipo/versión),
+  componente, marca, con precio o sin precio.
+- 15 registros por página por defecto; opciones 10, 25 y 50.
+- Edición en la misma fila. Pinchar Editar, ingresar el precio neto en CLP,
+  pulsar el visto verde para guardar o la X para cancelar.
+  Los filtros y página se conservan después de guardar.
+- Se conserva la edición exclusivamente para administradores, el precio
+  anterior, el historial de cambios y la integración con cotizaciones.
+  Cero CLP es un precio definido, no se confunde con Sin precio.
+- No se alteran los códigos, modelos, precios existentes ni sus datos;
+  no se modifica el Control de Producción.
+
+VALIDACIÓN
+Pruebas locales Flask/SQLite de columnas, texto largo, filtros combinados,
+paginación, edición, registro histórico, acceso y CSRF, precio cero y
+compatibilidad con el tarifario utilizado en cotizaciones: satisfactorias.
+Sintaxis JavaScript verificada. Navegador local no disponible; pendiente
+revisión visual en el RP de Render tras desplegar.

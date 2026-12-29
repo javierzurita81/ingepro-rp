@@ -110,6 +110,16 @@ def instalar(app, db, login_required, usuario_actual):
         fecha = db.Column(db.DateTime(timezone=True), nullable=False)
         usuario_id = db.Column(db.Integer, nullable=False)
 
+    def filtros_tarifario(datos):
+        estado=datos.get('estado','')
+        por_pagina=datos.get('por_pagina',15,type=int)
+        return dict(buscar=datos.get('buscar','').strip().upper(),
+                    tipo=datos.get('tipo',0,type=int) or 0,
+                    marca=datos.get('marca',0,type=int) or 0,
+                    estado=estado if estado in ('con_precio','sin_precio') else '',
+                    por_pagina=por_pagina if por_pagina in (10,15,25,50) else 15,
+                    pagina=max(1,datos.get('pagina',1,type=int)))
+
     @app.route('/ingenieria/fabricacion/tarifario', methods=['GET','POST'])
     @login_required
     def fabricacion_tarifario():
@@ -118,7 +128,7 @@ def instalar(app, db, login_required, usuario_actual):
         u = usuario_actual()
         if not u or not u.es_admin: abort(403)
         if request.method == 'POST':
-            if not session.get('fab_csrf') or not secrets.compare_digest(session['fab_csrf'], request.form.get('csrf','')): abort(403)
+            if not session.get('fab_csrf') or not secrets.compare_digest(session['fab_csrf'].encode('utf-8'), request.form.get('csrf','').encode('utf-8')): abort(403)
             try:
                 ident = request.form.get('id', type=int)
                 raw = request.form.get('precio','').strip()
@@ -144,18 +154,41 @@ def instalar(app, db, login_required, usuario_actual):
             except (ValueError, IntegrityError):
                 db.session.rollback()
                 flash('NO SE GUARDÓ: PRECIO O COMPONENTE NO VÁLIDO.')
-            return redirect(url_for('fabricacion_tarifario', buscar=request.form.get('buscar','')))
+            return redirect(url_for('fabricacion_tarifario', **filtros_tarifario(request.form)))
         session.setdefault('fab_csrf', secrets.token_hex(32))
-        nombres = {x.id:x.nombre for x in Catalogo.query.all()}
-        tarifas = {t.componente_id:t for t in Tarifa.query.all()}
-        buscar = request.args.get('buscar','').strip().upper()
-        filas = []
-        for r in Componente.query.order_by(Componente.id.desc()).all():
-            codigo = ''.join(''.join(x.split()) for x in (nombres.get(r.tipo,'')[:1], nombres.get(r.marca,'')[:2], nombres.get(r.modelo,''), nombres.get(r.material,'')))
-            marca, modelo, version = (nombres.get(getattr(r,k),'') for k in ('marca','modelo','version'))
-            if not all(p in ' '.join((codigo,marca,modelo,version)) for p in buscar.split()): continue
-            filas.append(dict(id=r.id,codigo=codigo,marca=marca,modelo=modelo,version=version,tarifa=tarifas.get(r.id)))
-        respuesta = make_response(render_template('fabricacion_tarifario.html', filas=filas, buscar=buscar, csrf=session['fab_csrf']))
+        filtros=filtros_tarifario(request.args)
+        catalogos=Catalogo.query.all()
+        nombres={x.id:x.nombre for x in catalogos}
+        tipos=sorted((x for x in catalogos if x.tipo=='tipo'),key=lambda x:x.nombre)
+        marcas=sorted((x for x in catalogos if x.tipo=='marca'),key=lambda x:x.nombre)
+        # Si se borró un elemento del catálogo, no dejar un filtro invisible.
+        if filtros['tipo'] and not any(t.id==filtros['tipo'] for t in tipos): filtros['tipo']=0
+        if filtros['marca'] and not any(m.id==filtros['marca'] for m in marcas): filtros['marca']=0
+        tarifas={t.componente_id:t for t in Tarifa.query.all()}
+        consulta=Componente.query
+        if filtros['tipo']: consulta=consulta.filter_by(tipo=filtros['tipo'])
+        if filtros['marca']: consulta=consulta.filter_by(marca=filtros['marca'])
+        filas=[]
+        for r in consulta.order_by(Componente.id.desc()).all():
+            tipo,marca,modelo,material,version=(nombres.get(getattr(r,k),'') for k in ('tipo','marca','modelo','material','version'))
+            codigo=''.join(''.join(x.split()) for x in (tipo[:1],marca[:2],modelo,material))
+            tarifa=tarifas.get(r.id)
+            if filtros['estado']=='con_precio' and tarifa is None: continue
+            if filtros['estado']=='sin_precio' and tarifa is not None: continue
+            if not all(p in ' '.join((codigo,tipo,marca,modelo,material,version)).upper() for p in filtros['buscar'].split()): continue
+            filas.append(dict(id=r.id,codigo=codigo,tipo=tipo,marca=marca,modelo=modelo,material=material,version=version,tarifa=tarifa))
+        total=len(filas)
+        por_pagina=filtros['por_pagina']
+        paginas=max(1,(total+por_pagina-1)//por_pagina)
+        pagina=min(filtros['pagina'],paginas)
+        filtros['pagina']=pagina
+        inicio=(pagina-1)*por_pagina
+        def enlace(n): return url_for('fabricacion_tarifario',**{**filtros,'pagina':n})
+        respuesta=make_response(render_template('fabricacion_tarifario.html',filas=filas[inicio:inicio+por_pagina],
+            filtros=filtros,tipos=tipos,marcas=marcas,total=total,desde=inicio+1 if total else 0,
+            hasta=min(total,inicio+por_pagina),pagina=pagina,paginas=paginas,
+            anterior=enlace(pagina-1) if pagina>1 else '',siguiente=enlace(pagina+1) if pagina<paginas else '',
+            csrf=session['fab_csrf']))
         respuesta.headers['Cache-Control'] = 'no-store, private'
         return respuesta
 

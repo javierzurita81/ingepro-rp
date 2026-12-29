@@ -1,0 +1,69 @@
+INGEPRO RP · V8.30 — Corrección administrativa de fabricación
+Requisito: V8.29 instalada.
+
+INSTALACIÓN
+Extraer este ZIP y reemplazar/agregar los archivos en las mismas rutas del
+repositorio GitHub. Confirmar y desplegar en Render como de costumbre.
+No cambiar la configuración ni borrar la base de datos.
+No hay nuevas tablas, columnas ni migraciones en esta versión.
+
+USO
+1. Desde Producción > Control de Producción Fabricación, pinchar la OC,
+   la referencia o la cantidad de una fila (solo administrador).
+   También puede entrar por el número de lote y pulsar Editar fabricación.
+2. Corregir motivo, número OC/contrato/referencia, cliente, total y cantidades
+   de los lotes, todo en una misma operación.
+3. Guardar correcciones. La suma de lotes puede ser menor al total, pero
+   nunca superior. El saldo queda disponible para agregar nuevos lotes.
+4. No cambian los números de lote ni las etapas ya registradas. Si se modifica
+   la cantidad de un lote con avances, confirmar que esos avances siguen
+   siendo válidos para las unidades corregidas.
+5. No se pueden modificar las cantidades de lotes despachados, entregados
+   o ingresados a stock. No se reabre ni modifica su logística.
+6. La edición registra usuario, fecha y valores anteriores/nuevos en el
+   historial. Si otro administrador cambió los datos mientras la edición
+   estaba abierta, se pide revisar los valores actualizados.
+
+Vínculo OTF: en fabricaciones originadas en una OTF el total y cliente
+permanecen vinculados a ella. Se permite redistribuir lotes sin superar
+el total y corregir la referencia local; no se modifica la OC comercial.
+El registro directo de fabricación permite editar total y cliente.
+La cobertura histórica de material (V8.28) solo se ajusta si el nuevo
+total es menor que ese dato; no interviene en inventario ni impide avanzar.
+
+Validación: pruebas locales sobre Flask/SQLite de edición, autorización,
+CSRF, cantidades, concurrencia lógica, conservación de avances, historial,
+lotes liberados, vínculo OTF y cambios de etapa. Sintaxis JS verificada.
+No se ha desplegado en Render ni probado en la base de datos real.
+
+REVISIÓN FINAL V8.30 — FILTROS Y LOTES COMPLETOS
+- Se conserva el formato compacto de la matriz (mismas columnas).
+- Primera vista: referencia de fabricación más reciente. Elegir OC, contrato,
+  stock o Todas las referencias. Se conserva la búsqueda por texto.
+- Filtros independientes de componente, modelo y condición del lote:
+  En espera (sin avances), En ejecución, Terminado (100%, incluidos liberados),
+  No aplica (al menos una etapa marcada N/A), Despachado, Entregado y
+  Ingresado a stock.
+- Condición de OC: OC completa / OC incompleta. Se evalúa toda la OC del
+  cliente, independientemente del filtro por modelo y de la página.
+  Completa = todas las unidades ingresadas al control de fabricación
+  terminadas, incluidas las ya despachadas; no equivale a entrega.
+  Cantidad sin distribuir mantiene la OC incompleta.
+- Al resolver todos los pasos (Terminado o No aplica cuando corresponda),
+  el lote queda azul y se ordena después de los activos de su referencia.
+  Los N/A se mantienen grises para conservar el detalle de trazabilidad.
+  Si se reabre un paso, vuelve automáticamente al grupo activo.
+- 15 registros por página por defecto; opción 10, 25 o 50.
+- El cambio de etapa actualiza la lista con sus filtros y página actuales.
+- Los filtros oc_estado solo aplican a órdenes de compra. Contratos y stock
+  siguen disponibles en la selección de referencia.
+- La referencia se agrupa por motivo, número y cliente, para no mezclar OC
+  de clientes distintos.
+- La actualización contiene también todas las correcciones administrativas
+  de la primera revisión V8.30 y reemplaza ese ZIP anterior.
+
+Pruebas adicionales locales Flask/SQLite: filtros combinados, OC completas
+e incompletas, distinta referencia/cliente, saldo sin distribuir, paginación,
+reordenamiento al 100% y retorno al grupo activo al reabrir una etapa.
+Sintaxis JavaScript verificada. El navegador local no pudo iniciarse;
+la revisión visual y prueba AJAX en Render quedan pendientes.

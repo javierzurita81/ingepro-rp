@@ -1,5 +1,6 @@
-"""Control operativo de fabricación V8.29. Matriz directa, sin bloqueo por cobertura de stock."""
+"""Control operativo de fabricación V8.30. Matriz directa, edición y filtros por referencia y condición."""
 import json
+import hashlib
 import secrets
 import unicodedata
 from datetime import date, datetime, timezone
@@ -265,6 +266,8 @@ def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Plan
             puede=(not l.despacho and not l.stock_fecha
                    and (not control.usa_plan or (o and o.estado in (ESTADOS[2],ESTADOS[3],ESTADOS[4]))))
             filas.append(dict(c=control,l=l,modelo=modelo,estado=estado,estados=estados,editable=bool(puede),
+                              completa=estado in ('Terminado','Despachado','Entregado','Ingresado a stock'),
+                              no_aplica=any(estados.get(p['id'],{}).get('estado')=='No aplica' for p in pasos),
                               avance=100 if l.despacho or l.stock_fecha else round(100*sum(resuelto(estados,p) for p in pasos)/len(pasos))))
         return dict(filas=filas, fabricadas=sum(r['l'].cantidad for r in filas if r['estado'] in ('Terminado','Despachado','Entregado','Ingresado a stock')),
                     listas=sum(r['l'].cantidad for r in filas if r['estado']=='Terminado'),
@@ -324,36 +327,184 @@ def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Plan
         pasos,revision=plantilla(tipo) if tipo else ([],0)
         return vista('fabricacion_procedimientos.html',tipos=tipos,tipo=tipo,revision=revision,textos=textos(pasos))
 
+    # Motivo + referencia + cliente: impide mezclar OC iguales de distintos clientes.
+    def clave_referencia(c):
+        datos=[normal(c.motivo),normal((c.referencia or '').strip()),normal((c.cliente or '').strip())]
+        return hashlib.sha256(guardar(datos).encode('utf-8')).hexdigest()
+
+    def etiqueta_referencia(c):
+        motivo='OC' if c.motivo=='Orden de compra' else c.motivo
+        return motivo+(' '+c.referencia if c.referencia else ' sin referencia')+(' · '+c.cliente if c.cliente else '')
+
+    def coincide_condicion(r,filtro):
+        if not filtro: return True
+        if filtro=='En espera': return r['estado']=='Pendiente'
+        if filtro=='Terminado': return r['completa']
+        if filtro=='No aplica': return r['no_aplica']
+        if filtro=='En producción': return not r['completa']  # URLs V8.29
+        return r['estado']==filtro
+
     @app.route('/fabricacion/produccion')
     @login_required
     def fab_produccion_lista():
         u=acceso()
         buscar=request.args.get('buscar','').strip()
         filtro=request.args.get('estado','')
-        grupos={}
-        sin_lotes=[]
+        # Compatibilidad con los filtros anteriores del listado.
+        filtro={'Terminada':'Terminado','Despachada':'Despachado','Entregada':'Entregado',
+                'Ingresada a stock':'Ingresado a stock','Pendiente':'En espera'}.get(filtro,filtro)
+        tipo_filtro=request.args.get('tipo','')
+        modelo_filtro=request.args.get('modelo','')
+        oc_estado=request.args.get('oc_estado','')
+        if oc_estado not in ('completa','incompleta'): oc_estado=''
+        por_pagina=request.args.get('por_pagina',15,type=int)
+        if por_pagina not in (10,15,25,50): por_pagina=15
+        referencias={}
+        registros=[]
+        tipos=set(); modelos=set()
+        # Primero calcular el total de TODA referencia; ningún filtro puede
+        # transformar una OC incompleta en completa al ocultar los pendientes.
         for c in FabControl.query.order_by(FabControl.id.desc()).all():
             o=db.session.get(Orden,c.otf_id) if c.otf_id else None
-            if not all(p in normal(' '.join((c.numero,c.codigo,c.descripcion,c.cliente or '',c.referencia or '',c.motivo,o.numero if o else ''))) for p in normal(buscar).split()): continue
             d=resumen(c,o)
-            estado=('Ingresada a stock' if d['ingresadas']==c.cantidad else 'Entregada' if d['entregadas']==c.cantidad
-                    else 'Despachada' if d['despachadas']==c.cantidad else 'Terminada' if d['fabricadas']==c.cantidad else 'En producción')
-            if filtro and filtro!=estado: continue
-            if not d['filas']:
-                sin_lotes.append(c)
-                continue
+            modelo=modelo_control(c)
+            ref=clave_referencia(c)
+            info=referencias.setdefault(ref,dict(id=ref,etiqueta=etiqueta_referencia(c),motivo=c.motivo,
+                total=0,fabricadas=0,lotes=0))
+            info['total']+=c.cantidad
+            info['fabricadas']+=d['fabricadas']
+            info['lotes']+=len(d['filas'])
+            tipos.add(c.tipo); modelos.add(modelo)
+            registros.append((c,o,d,modelo,ref))
+        for info in referencias.values():
+            info['completa']=info['total']>0 and info['fabricadas']==info['total']
+        # En la entrada normal, mostrar una sola referencia (la más reciente).
+        # Los enlaces antiguos con búsqueda/condición conservan el alcance global.
+        ref_filtro=request.args.get('referencia')
+        if ref_filtro is None:
+            ref_filtro='' if (buscar or filtro or tipo_filtro or modelo_filtro or oc_estado) else next(iter(referencias),'')
+        if ref_filtro not in referencias: ref_filtro=''
+        items=[]
+        orden_refs={key:i for i,key in enumerate(referencias)}
+        for c,o,d,modelo,ref in registros:
+            info=referencias[ref]
+            if ref_filtro and ref!=ref_filtro: continue
+            if oc_estado and (info['motivo']!='Orden de compra' or info['completa']!=(oc_estado=='completa')): continue
+            if tipo_filtro and c.tipo!=tipo_filtro: continue
+            if modelo_filtro and modelo!=modelo_filtro: continue
+            if not all(p in normal(' '.join((c.numero,c.codigo,c.descripcion,c.cliente or '',c.referencia or '',c.motivo,o.numero if o else ''))) for p in normal(buscar).split()): continue
             cols=columnas(etapas(c))
-            clave=(c.tipo,tuple((p['id'],p['clave'],p['opcional']) for p in cols))
-            grupo=grupos.setdefault(clave,dict(tipo=c.tipo,pasos=cols,filas=[]))
-            grupo['filas'].extend(d['filas'])
-        return vista('fabricacion_produccion.html',grupos=list(grupos.values()),sin_lotes=sin_lotes,
-                     admin=u.es_admin,buscar=buscar,filtro=filtro)
+            firma=tuple((p['id'],p['clave'],p['opcional']) for p in cols)
+            clave=(ref,c.tipo,firma)
+            # Los lotes finalizados van al final de cada referencia, aun si
+            # existen varios modelos o procedimientos. Mantener sus números.
+            for r in d['filas']:
+                if coincide_condicion(r,filtro):
+                    items.append(dict(clave=clave,info=info,tipo=c.tipo,pasos=cols,fila=r,c=c,
+                        orden=(orden_refs[ref],int(r['completa']),c.tipo,firma,-c.id,r['l'].numero)))
+            if not d['filas'] and filtro in ('','En espera','En producción'):
+                items.append(dict(clave=None,info=info,c=c,fila=None,
+                    orden=(orden_refs[ref],0,c.tipo,firma,-c.id,0)))
+        items.sort(key=lambda x:x['orden'])
+        total=len(items)
+        paginas=max(1,(total+por_pagina-1)//por_pagina)
+        pagina=max(1,min(paginas,request.args.get('pagina',1,type=int)))
+        inicio=(pagina-1)*por_pagina
+        grupos=[]
+        # Agrupar solo tramos consecutivos para que los azules nunca suban
+        # sobre los activos de la misma OC (incluso con varios tipos).
+        for item in items[inicio:inicio+por_pagina]:
+            if item['fila'] is None:
+                grupos.append(dict(clave=None,info=item['info'],sin_lote=item['c']))
+                continue
+            if not grupos or grupos[-1]['clave']!=item['clave']:
+                grupos.append(dict(clave=item['clave'],info=item['info'],tipo=item['tipo'],pasos=item['pasos'],filas=[]))
+            grupos[-1]['filas'].append(item['fila'])
+        filtros=dict(buscar=buscar,estado=filtro,referencia=ref_filtro,tipo=tipo_filtro,modelo=modelo_filtro,
+                     oc_estado=oc_estado,por_pagina=por_pagina)
+        def enlace(p):
+            return url_for('fab_produccion_lista',pagina=p,**filtros)
+        return vista('fabricacion_produccion.html',grupos=grupos,admin=u.es_admin,buscar=buscar,filtro=filtro,
+            ref_filtro=ref_filtro,tipo_filtro=tipo_filtro,modelo_filtro=modelo_filtro,oc_estado=oc_estado,
+            referencias=list(referencias.values()),tipos=sorted(tipos),modelos=sorted(modelos),
+            seleccion=referencias.get(ref_filtro),por_pagina=por_pagina,pagina=pagina,paginas=paginas,total=total,
+            desde=inicio+1 if total else 0,hasta=min(inicio+por_pagina,total),
+            anterior=enlace(pagina-1) if pagina>1 else '',siguiente=enlace(pagina+1) if pagina<paginas else '')
 
     def lote_de(control):
         ident=request.form.get('lote_id',type=int)
         lote=next((l for l in control.lotes if l.id==ident),None)
         if not lote: raise ValueError('Lote inválido.')
         return lote
+
+    def lote_liberado(lote):
+        return bool(lote.despacho or lote.recepcion or lote.stock_fecha)
+
+    def token_edicion(control,o=None):
+        # Detectar formularios desactualizados sin agregar columnas a la BD.
+        # Los cambios de etapa normalmente son independientes; las liberaciones no.
+        datos=[control.id,control.motivo,control.referencia,control.cliente,control.cantidad,
+               control.material,control.otf_id,o.cantidad if o else None,
+               [[l.id,l.cantidad,lote_liberado(l)] for l in control.lotes]]
+        return hashlib.sha256(guardar(datos).encode('utf-8')).hexdigest()
+
+    def editar_fabricacion(control,o,u):
+        if not u.es_admin: abort(403)
+        if not secrets.compare_digest(token_edicion(control,o).encode('ascii'),request.form.get('edicion_token','').encode('utf-8')):
+            raise ValueError('Los datos o lotes cambiaron desde que abrió la edición. Revise las cantidades actuales.')
+        motivo=request.form.get('motivo','')
+        referencia=request.form.get('referencia','').strip()
+        cliente=request.form.get('cliente','').strip()
+        cantidad=request.form.get('cantidad_total',type=int)
+        if motivo not in ('Orden de compra','Contrato','Stock') or (o and motivo=='Stock'):
+            raise ValueError('Seleccione un motivo de fabricación válido.')
+        if (motivo!='Stock' and not referencia) or len(referencia)>180 or len(cliente)>120:
+            raise ValueError('Ingrese una referencia válida para OC o contrato y revise la longitud del cliente.')
+        if o and cliente!=(control.cliente or ''):
+            raise ValueError('El cliente de una fabricación vinculada a OTF no se modifica desde producción.')
+        if cantidad is None or not 1<=cantidad<=1000000:
+            raise ValueError('La cantidad total debe ser un entero entre 1 y 1.000.000.')
+        if o and cantidad!=o.cantidad:
+            raise ValueError('La cantidad total está vinculada a la OTF. Puede redistribuir las cantidades de los lotes pendientes.')
+        if motivo=='Stock' and any(l.despacho or l.recepcion for l in control.lotes):
+            raise ValueError('No es posible cambiar a Stock una fabricación con despachos al cliente.')
+        if motivo!='Stock' and any(l.stock_fecha for l in control.lotes):
+            raise ValueError('La fabricación ya tiene ingresos históricos a stock; conserve su motivo.')
+        nuevos={}
+        confirma=request.form.get('confirmar_avances')=='1'
+        for l in control.lotes:
+            nueva=request.form.get('cantidad_lote_'+str(l.id),type=int)
+            if nueva is None or not 1<=nueva<=1000000:
+                raise ValueError(f'Ingrese una cantidad entera positiva para L-{l.numero:03d}.')
+            if nueva!=l.cantidad:
+                if lote_liberado(l):
+                    raise ValueError(f'L-{l.numero:03d} ya fue liberado: su cantidad está protegida.')
+                if not confirma and any(v.get('estado')!='Pendiente' for v in estados_lote(control,l).values()):
+                    raise ValueError(f'L-{l.numero:03d} tiene avances. Confirme que corresponden a la cantidad corregida.')
+            nuevos[l.id]=nueva
+        if sum(nuevos.values())>cantidad:
+            raise ValueError(f'Los lotes suman {sum(nuevos.values())} unidades y superan el total de {cantidad}. Corrija ambos valores en la misma edición.')
+        cambios=[]
+        for campo,nuevo,nombre in [('motivo',motivo,'Motivo'),('referencia',referencia,'Referencia'),('cliente',cliente,'Cliente'),('cantidad',cantidad,'Cantidad total')]:
+            antes=getattr(control,campo)
+            if (antes or '')!=nuevo:
+                cambios.append(f'{nombre}: {antes or "—"} → {nuevo or "—"}')
+                setattr(control,campo,nuevo)
+        for l in control.lotes:
+            nueva=nuevos[l.id]
+            if nueva!=l.cantidad:
+                cambios.append(f'L-{l.numero:03d}: {l.cantidad} → {nueva} un.')
+                l.cantidad=nueva
+        # V8.28 guardaba cobertura de material con CHECK material <= cantidad.
+        # El dato ya no controla producción; si el nuevo total es inferior,
+        # ajustar solo la cobertura obsoleta y dejar constancia en el historial.
+        if control.material>cantidad:
+            cambios.append(f'Cobertura histórica V8.28: {control.material} → {cantidad} (ajuste al nuevo total; sin afectar stock real)')
+            control.material=cantidad
+        if cambios:
+            registrar(control,u,'Corrección administrativa · '+' · '.join(cambios))
+            if o: actualiza(o,u)
+        return bool(cambios)
 
     def avanzar(control,o,u):
         accion=request.form.get('accion')
@@ -526,11 +677,17 @@ def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Plan
         if not control: abort(404)
         o=db.session.get(Orden,control.otf_id) if control.otf_id else None
         if request.method=='POST':
+            accion=request.form.get('accion')
             try:
                 if o:
                     Cot.query.filter_by(id=o.cot_id).with_for_update().one(); db.session.refresh(o)
                 control=FabControl.query.filter_by(id=ident).with_for_update().populate_existing().one()
-                if request.form.get('accion')=='agregar_lotes':
+                if accion=='editar_fabricacion':
+                    cambios=editar_fabricacion(control,o,u)
+                    db.session.commit()
+                    flash('Fabricación actualizada.' if cambios else 'No hay cambios que guardar.')
+                    return redirect(url_for('fab_produccion_ver',ident=ident))
+                if accion=='agregar_lotes':
                     if not u.es_admin: abort(403)
                     saldo=control.cantidad-sum(l.cantidad for l in control.lotes)
                     if request.form.get('saldo',type=int)!=saldo: raise ValueError('La distribución cambió; revise el saldo.')
@@ -543,8 +700,8 @@ def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Plan
                 db.session.commit(); flash('Registro guardado.')
             except (ValueError,IntegrityError) as e:
                 db.session.rollback(); flash(str(e) if isinstance(e,ValueError) else 'No se pudo guardar; revise los datos.')
-            return redirect(url_for('fab_produccion_ver',ident=ident))
+            return redirect(url_for('fab_produccion_ver',ident=ident,_anchor='fp-editar' if accion=='editar_fabricacion' else None))
         datos=resumen(control,o)
         pasos=columnas(etapas(control))
-        return vista('fabricacion_produccion.html',o=o,c=control,d=datos,pasos=pasos,
+        return vista('fabricacion_produccion.html',o=o,c=control,d=datos,pasos=pasos,filas_matriz=sorted(datos['filas'],key=lambda r:(r['completa'],r['l'].numero)),edicion_token=token_edicion(control,o) if u.es_admin else '',
                      admin=u.es_admin,hoy=dia_hoy(),historial=FabProdEvento.query.filter_by(orden_id=control.id).order_by(FabProdEvento.id.desc()).all(),local=local)

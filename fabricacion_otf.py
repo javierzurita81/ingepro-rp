@@ -5,7 +5,7 @@ from sqlalchemy.exc import IntegrityError
 
 ESTADOS=['OTF creada','En planificación','Planificada','En ejecución','OTF terminada','Despachada','Recibida']
 
-def instalar(app, db, login_required, usuario_actual, Cot, Linea, evento):
+def instalar(app, db, login_required, usuario_actual, Cot, Linea, evento, Catalogo, Componente, Plano):
     class Orden(db.Model):
         __tablename__='fab_otf'
         id=db.Column(db.Integer,primary_key=True)
@@ -79,6 +79,8 @@ def instalar(app, db, login_required, usuario_actual, Cot, Linea, evento):
             salida.append(dict(id='F'+str(o.id),numero=o.numero+' · '+o.estado,otf=True,url=url_for('fab_otf_ver',ident=o.id),components=[dict(id=o.id,nombre=o.linea.descripcion+' × '+str(o.cantidad),tasks=[dict(name=p.nombre,rep=None,no_aplica=p.no_aplica,assignments=[dict(id=a.id,worker=a.usuario_id,start=a.dia.isoformat(),end=a.dia.isoformat(),hours=a.horas) for a in p.asignaciones]) for p in o.procesos])]))
         return salida
     app.extensions['fab_otf']={'crear':crear,'partidas':partidas,'existe':lambda c: Orden.query.filter_by(cot_id=c.id).first() is not None,'ocupadas':ocupadas,'gantt':gantt}
+    from fabricacion_produccion import instalar as instalar_produccion
+    instalar_produccion(app,db,login_required,usuario_actual,Catalogo,Componente,Plano,Orden,Cot,sincronizar,registrar)
     @app.route('/fabricacion/otf')
     @login_required
     def fab_otf_lista():
@@ -92,6 +94,12 @@ def instalar(app, db, login_required, usuario_actual, Cot, Linea, evento):
             try:
                 c=Cot.query.filter_by(id=o.cot_id).with_for_update().first(); db.session.refresh(o)
                 accion=request.form.get('accion'); anterior=o.estado
+                control=app.extensions['fab_produccion']['control'](o)
+                if control:
+                    if accion in ('terminar','despachar','recibir'):
+                        raise ValueError('Esta OTF se cierra y despacha exclusivamente desde Control de Producción Fabricación.')
+                    if not control.usa_plan:
+                        raise ValueError('Esta OTF utiliza control directo por lotes. Registre los avances en Producción.')
                 if accion=='aceptar' and o.estado==ESTADOS[0]: o.estado=ESTADOS[1]
                 elif accion=='proceso' and o.estado==ESTADOS[1]:
                     nombre=request.form.get('nombre','').strip().upper()
@@ -131,7 +139,7 @@ def instalar(app, db, login_required, usuario_actual, Cot, Linea, evento):
                     if o.recepcion<o.despacho: raise ValueError('Fecha anterior al despacho.')
                     o.estado=ESTADOS[6]
                 else: raise ValueError('Acción no permitida para el estado actual.')
-                db.session.flush(); sincronizar(c,u); registrar(o,u,f'{accion}: {anterior} → {o.estado}'); db.session.commit(); flash('OTF actualizada.')
+                db.session.flush(); app.extensions['fab_produccion']['actualizar'](o,u); sincronizar(c,u); registrar(o,u,f'{accion}: {anterior} → {o.estado}'); db.session.commit(); flash('OTF actualizada.')
             except (ValueError,IntegrityError) as e: db.session.rollback(); flash(str(e) if isinstance(e,ValueError) else 'Registro duplicado o inválido.')
             return redirect(url_for('fab_otf_ver',ident=ident))
-        workers=helpers['workers'](); resp=make_response(render_template('fabricacion_otf.html',o=o,workers=workers,nombres={w.id:w for w in workers},csrf=session['otf_csrf'],admin=u.es_admin,historial=Historial.query.filter_by(orden_id=o.id).order_by(Historial.id.desc()).all())); resp.headers['Cache-Control']='no-store'; return resp
+        workers=helpers['workers'](); resp=make_response(render_template('fabricacion_otf.html',o=o,workers=workers,nombres={w.id:w for w in workers},csrf=session['otf_csrf'],admin=u.es_admin,control=app.extensions['fab_produccion']['control'](o),historial=Historial.query.filter_by(orden_id=o.id).order_by(Historial.id.desc()).all())); resp.headers['Cache-Control']='no-store'; return resp

@@ -4165,8 +4165,8 @@ from fabricacion import instalar as instalar_fabricacion
 instalar_fabricacion(app, db, login_required, usuario_actual)
 
 app.extensions['fab_otf_plan']={'usuario':lambda uid: db.session.get(Usuario,uid) if uid else None,'validar':validar_cupo,'workers':operarios_planificables}
-SUPERVISOR_GET.update({'fab_otf_lista','fab_otf_ver'})
-SUPERVISOR_POST.add('fab_otf_ver')
+SUPERVISOR_GET.update({'fab_otf_lista','fab_otf_ver','fab_produccion_lista','fab_produccion_ver'})
+SUPERVISOR_POST.update({'fab_otf_ver','fab_produccion_ver'})
 with app.app_context(): db.create_all(); asegurar_columnas(); ing_migracion_v781(); seed_maestros()
 
 # ======================= INGENIERÍA V7.80 =======================

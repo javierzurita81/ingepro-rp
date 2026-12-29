@@ -1,0 +1,65 @@
+INGEPRO RP – V8.28 | CONTROL DE PRODUCCIÓN FABRICACIÓN
+Base: ZIP V8.27 recibido. Actualización incremental: solo archivos agregados/modificados.
+
+INSTALACIÓN
+1. Respalde la base PostgreSQL y la versión actual del repositorio antes de desplegar.
+2. Extraiga el ZIP y copie todos los archivos en la raíz del repositorio GitHub, respetando
+   las carpetas static/ y templates/. Reemplace los archivos existentes si se solicita.
+3. Suba los cambios en un único commit y despliegue Render. No cambie DATABASE_URL,
+   no borre tablas ni cree una nueva base de datos. El inicio normal de Flask/db.create_all()
+   crea cuatro tablas independientes fab_prod_* si no existen.
+4. Recargue la web (Ctrl+F5) y compruebe que el encabezado indique V8.28.
+
+USO – PRIMERA FABRICACIÓN
+Producción > Maestro de procedimientos de fabricación:
+- Seleccione EJE. Se propone una secuencia editable de operaciones generales y de lote.
+- Revise cada actividad y su orden. Marque Opcional para habilitar No aplica (en el editor de texto use [opcional]).
+- Guarde la primera revisión. Repita para CAMISA, SELLO LABERINTO u otros tipos reales
+  de su Maestro de fabricación. No se duplica ni se vuelve a ingresar un componente.
+- La cobertura de materia prima, el control de calidad y el embalaje son obligatorios.
+  El procedimiento guardado tiene una revisión; los controles previos no se alteran.
+
+Producción > Control de Producción Fabricación > Nueva fabricación:
+- Seleccione el componente real (tipo, marca, modelo, material, versión, plano).
+- Ingrese motivo: Orden de compra, Stock o Contrato. OC y Contrato requieren referencia.
+- Ingrese cantidad total a fabricar. Indique, por ejemplo, Lote 001 = 5, Lote 002 = 7,
+  Lote 003 = 8 para fabricar 20 unidades. Se admiten lotes desiguales y saldo por distribuir.
+- Se puede agregar nuevos lotes posteriormente, sin superar la cantidad total.
+- El procedimiento del tipo debe estar guardado previamente; se puede ajustar la copia
+  para esta fabricación antes de crearla. Se conserva la copia en cada fabricación.
+- Las fabricaciones independientes tienen identificador FAB-año-correlativo y no requieren
+  cotización ni OTF. Si existe una OTF previa, desde su propio visor se puede crear un
+  control vinculado para esa OTF. Su cantidad es la de la OTF. No se debe crear
+  simultáneamente otra fabricación independiente para la misma producción.
+- La planificación Gantt existente se respeta en OTF vinculadas que ya tengan procesos.
+  Las fabricaciones independientes no generan tareas Gantt.
+
+CONTROL DE PASOS
+- Procesos generales se registran una vez. Los procesos por lote se marcan independientemente.
+- Rojo = pendiente; amarillo = en ejecución; verde = terminado; gris = no aplica.
+- La secuencia se valida en el servidor. No aplica solo habilitado en etapas opcionales.
+- Recepción de material: ingrese las unidades de producto que permite fabricar el material
+  recibido o asignado desde stock (no kilos), con guía/certificado/referencia de stock.
+  Recepciones parciales habilitan únicamente lotes cuya cobertura completa esté disponible.
+- Cada lote tiene número correlativo, cantidad asignada y registro de usuario y fecha.
+- Un lote debe terminar calidad y embalaje antes de salir. Administrador selecciona uno
+  o varios lotes terminados para registrar guía y posteriores entregas (receptor y fecha).
+- Stock: registre ingreso por lote con referencia interna. Es un control operativo;
+  no escribe movimientos reales en un sistema de inventario/bodega.
+- Administrador crea/revisa procedimientos, fabricaciones, lotes y entregas.
+  Supervisor de Producción con permiso 'Control de producción' marca avances, sin precios.
+- Las etapas cerradas y cantidades de lotes generados no se reabren/editarán en esta versión.
+  Puede agregar lotes nuevos hasta completar el saldo. Esto protege la trazabilidad;
+  si se requiere una función de corrección administrativa, debe diseñarse aparte.
+
+VERIFICACIÓN
+Pruebas locales Flask + SQLite: arranque, creación inicial de tablas, renderizado Jinja,
+procedimiento/revisiones, fabricación independiente por stock y contrato, fabricación
+por OC vinculada a OTF, suma y distribución de lotes desiguales, generación posterior,
+validación de secuencia, permisos, CSRF, material parcial, ingresos a stock, despacho
+y entrega parcial, sincronización del estado OTF y cotización. No se accedió a la
+base PostgreSQL real ni se desplegó en Render; validar en ambiente de pruebas antes
+de operar. No se han importado datos de ejemplo a su base.
+La revisión visual en navegador no pudo ejecutarse en este entorno (binario Chromium
+no disponible). Se verificaron la compilación de plantillas, las rutas Flask y la
+sintaxis JavaScript. Compruebe la presentación en su PC/tablets tras desplegar.

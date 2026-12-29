@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 PLATAFORMAS = ['ARTIKOS','SAP ARIBA','WHEREX','QUADREM','QMARKET','SENEGOCIA','UNILINK','MERCADO PÚBLICO','ICONSTRUYE','GCMS','PORTAL CODELCO','CORREO ELECTRÓNICO','SOLICITUD DIRECTA','OTRO']
 ESTADOS = ['Cotizada','Enviada','En espera','Aprobada','Rechazada','Con OT de fabricación','OTF creada','En planificación','Planificada','OTF terminada','En ejecución','Despachada','Recibida']
 
-def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Tarifa):
+def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Tarifa, PlanoComponente):
     class Plataforma(db.Model):
         __tablename__ = 'fab_cot_plataforma'
         id = db.Column(db.Integer, primary_key=True)
@@ -93,7 +93,7 @@ def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Tari
         return salida
     def evento(c,u,anterior,detalle):
         db.session.add(Evento(cot_id=c.id,fecha=datetime.now(timezone.utc),usuario=u.nombre,anterior=anterior,estado=c.estado,detalle=detalle))
-    instalar_otf(app,db,login_required,usuario_actual,Cot,LineaFabCot,evento)
+    instalar_otf(app,db,login_required,usuario_actual,Cot,LineaFabCot,evento,Catalogo,Componente,PlanoComponente)
     @app.route('/ingenieria/fabricacion/cotizaciones',methods=['GET','POST'])
     @login_required
     def fab_cotizaciones():

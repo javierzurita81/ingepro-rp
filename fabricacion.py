@@ -171,4 +171,4 @@ def instalar(app, db, login_required, usuario_actual):
 
     # V8.14: módulo independiente de cotizaciones nuevas.
     from fabricacion_cotizacion import instalar as instalar_cotizaciones
-    instalar_cotizaciones(app, db, login_required, usuario_actual, Catalogo, Componente, Tarifa)
+    instalar_cotizaciones(app, db, login_required, usuario_actual, Catalogo, Componente, Tarifa, PlanoComponente)

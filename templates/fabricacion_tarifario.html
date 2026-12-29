@@ -1,10 +1,75 @@
-{% extends 'base.html' %}{% block c %}
-<section class="tarifario-fab"><h1>TARIFARIO DE FABRICACIÓN</h1><p>Ingeniería · Acceso exclusivo de administradores · Precios unitarios netos CLP</p>
-<form method="get" class="tf-search"><input name="buscar" value="{{buscar}}" placeholder="Buscar código, modelo o marca"><button>Buscar</button><a href="{{url_for('fabricacion_tarifario')}}">Limpiar</a></form>
+{% extends 'base.html' %}
+{% block c %}
+<link rel="stylesheet" href="{{url_for('static',filename='fabricacion_tarifario.css',v='8.31')}}">
 {% macro dinero(v) %}{{ '$' ~ '{:,}'.format(v).replace(',', '.') if v is not none else '—' }}{% endmacro %}
-<div class="tf-scroll"><table><thead><tr><th>Código</th><th>Modelo</th><th>Marca</th><th>Precio definido</th><th>Precio anterior</th><th>Editar</th></tr></thead><tbody>
-{% for r in filas %}<tr><td><strong>{{r.codigo}}</strong><small>Versión {{r.version}}</small></td><td>{{r.modelo}}</td><td>{{r.marca}}</td><td class="tf-price"><span class="{{'tf-ok' if r.tarifa else 'tf-missing'}}">{{ dinero(r.tarifa.precio) if r.tarifa else 'Sin precio' }}</span><form id="tf-{{r.id}}" method="post" hidden><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="id" value="{{r.id}}"><input type="hidden" name="buscar" value="{{buscar}}"><input aria-label="Precio neto de {{r.codigo}} versión {{r.version}}" name="precio" type="number" min="0" max="999999999999" step="1" required value="{{r.tarifa.precio if r.tarifa else ''}}"></form></td><td class="tf-old">{{ dinero(r.tarifa.anterior) if r.tarifa else '—' }}</td><td><button type="button" class="tf-edit" aria-label="Editar precio">✎ Editar</button><span class="tf-actions" hidden><button type="submit" form="tf-{{r.id}}">Guardar</button> <button type="button" class="tf-cancel">Cancelar</button></span></td></tr>
-{% else %}<tr><td colspan="6">Sin componentes registrados.</td></tr>{% endfor %}</tbody></table></div></section>
-<style>.tarifario-fab{max-width:1250px;margin:auto}.tf-search{display:flex;gap:8px;align-items:center;margin:16px 0}.tf-search input{width:340px;max-width:65%}.tf-scroll{overflow:auto}.tarifario-fab table{width:100%;border-collapse:collapse;white-space:nowrap}.tarifario-fab th{background:#263746;color:white;text-align:left}.tarifario-fab th,.tarifario-fab td{padding:10px;border-bottom:1px solid #ccd5df}.tarifario-fab small{display:block;color:#526475}.tf-price,.tf-old{text-align:right;font-variant-numeric:tabular-nums}.tf-ok{color:#187044;font-weight:bold}.tf-missing{color:#a32626}.tf-old{color:#526475}.tarifario-fab button{background:#263746;color:white;border:0;border-radius:5px;padding:8px 10px;cursor:pointer}.tarifario-fab input{padding:8px}.tf-price input{width:145px}.tarifario-fab [hidden]{display:none!important}</style>
-<script>document.querySelectorAll('.tarifario-fab tbody tr').forEach(row=>{const edit=row.querySelector('.tf-edit');if(!edit)return;const form=row.querySelector('form'),actions=row.querySelector('.tf-actions'),price=row.querySelector('.tf-price span');function toggle(on){form.hidden=!on;actions.hidden=!on;edit.hidden=on;price.hidden=on;if(on)form.querySelector('[name=precio]').focus();}edit.addEventListener('click',()=>toggle(true));row.querySelector('.tf-cancel').addEventListener('click',()=>{form.reset();toggle(false);});});</script>
+<section class="tarifario-fab">
+  <h1>TARIFARIO DE FABRICACIÓN</h1>
+  <p class="tf-meta">Ingeniería · Acceso exclusivo de administradores · Precios unitarios netos CLP</p>
+  <form method="get" class="tf-search">
+    <label class="tf-search-text">Buscar<input name="buscar" value="{{filtros.buscar}}" placeholder="Código, modelo o marca" aria-label="Buscar código, modelo o marca"></label>
+    <label>Componente<select name="tipo">
+      <option value="0">Todos</option>{% for t in tipos %}<option value="{{t.id}}" {% if filtros.tipo==t.id %}selected{% endif %}>{{t.nombre}}</option>{% endfor %}
+    </select></label>
+    <label>Marca<select name="marca">
+      <option value="0">Todas</option>{% for m in marcas %}<option value="{{m.id}}" {% if filtros.marca==m.id %}selected{% endif %}>{{m.nombre}}</option>{% endfor %}
+    </select></label>
+    <label>Condición de precio<select name="estado">
+      <option value="">Todos</option><option value="con_precio" {% if filtros.estado=='con_precio' %}selected{% endif %}>Con precio</option><option value="sin_precio" {% if filtros.estado=='sin_precio' %}selected{% endif %}>Sin precio</option>
+    </select></label>
+    <label class="tf-filas">Filas / pág.<select name="por_pagina">{% for n in [10,15,25,50] %}<option value="{{n}}" {% if filtros.por_pagina==n %}selected{% endif %}>{{n}}</option>{% endfor %}</select></label>
+    <div class="tf-search-actions"><button type="submit" class="tf-primary">Filtrar</button><a href="{{url_for('fabricacion_tarifario')}}">Limpiar</a></div>
+  </form>
+  <div class="tf-table-wrap">
+    <table class="tf-table" aria-label="Tarifario de fabricación">
+      <colgroup><col class="tf-col-codigo"><col class="tf-col-modelo"><col class="tf-col-marca"><col class="tf-col-version"><col class="tf-col-precio"><col class="tf-col-anterior"><col class="tf-col-acciones"></colgroup>
+      <thead><tr><th>Código</th><th>Modelo</th><th>Marca</th><th class="tf-center">Ver.</th><th class="tf-num">Precio actual</th><th class="tf-num">Precio anterior</th><th class="tf-center">Editar</th></tr></thead>
+      <tbody>
+        {% for r in filas %}
+        <tr data-tf-row data-codigo="{{r.codigo}}" data-modelo="{{r.modelo}}" data-marca="{{r.marca}}" data-tipo="{{r.tipo}}" data-material="{{r.material}}" data-version="{{r.version}}" data-precio="{{dinero(r.tarifa.precio) if r.tarifa else 'Sin precio'}}" data-anterior="{{dinero(r.tarifa.anterior) if r.tarifa else '—'}}">
+          <td><button type="button" class="tf-detail-trigger tf-code" title="{{r.codigo}}">{{r.codigo}}</button></td>
+          <td><button type="button" class="tf-detail-trigger" title="{{r.modelo}}">{{r.modelo}}</button></td>
+          <td><button type="button" class="tf-detail-trigger" title="{{r.marca}}">{{r.marca}}</button></td>
+          <td class="tf-center"><span class="tf-ellipsis" title="{{r.version}}">{{r.version}}</span></td>
+          <td class="tf-price tf-num">
+            <button type="button" class="tf-detail-trigger tf-price-view {{'tf-ok' if r.tarifa else 'tf-missing'}}" title="{{dinero(r.tarifa.precio) if r.tarifa else 'Sin precio'}}">{{dinero(r.tarifa.precio) if r.tarifa else 'Sin precio'}}</button>
+            <form id="tf-{{r.id}}" method="post" class="tf-price-form" hidden>
+              <input type="hidden" name="csrf" value="{{csrf}}">
+              <input type="hidden" name="id" value="{{r.id}}">
+              {% for campo,valor in filtros.items() %}<input type="hidden" name="{{campo}}" value="{{valor}}">{% endfor %}
+              <input aria-label="Precio neto de {{r.codigo}} versión {{r.version}}" name="precio" type="number" min="0" max="999999999999" step="1" required value="{{r.tarifa.precio if r.tarifa else ''}}" inputmode="numeric">
+            </form>
+          </td>
+          <td class="tf-num"><button type="button" class="tf-detail-trigger tf-old" title="{{dinero(r.tarifa.anterior) if r.tarifa else '—'}}">{{dinero(r.tarifa.anterior) if r.tarifa else '—'}}</button></td>
+          <td class="tf-center">
+            <button type="button" class="tf-edit" title="Editar precio" aria-label="Editar precio de {{r.codigo}}">✎ <span>Editar</span></button>
+            <span class="tf-actions" hidden>
+              <button type="submit" form="tf-{{r.id}}" title="Guardar precio" aria-label="Guardar precio" class="tf-save">✓</button>
+              <button type="button" class="tf-cancel" title="Cancelar edición" aria-label="Cancelar edición">×</button>
+            </span>
+          </td>
+        </tr>
+        {% else %}<tr><td colspan="7" class="tf-empty">No se encontraron componentes para los filtros seleccionados.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="tf-pagination">
+    <span>Mostrando {{desde}}–{{hasta}} de {{total}} registros</span>
+    <div>{% if anterior %}<a href="{{anterior}}" class="tf-page-link">‹ Anterior</a>{% endif %}<span>Pág. {{pagina}} de {{paginas}}</span>{% if siguiente %}<a href="{{siguiente}}" class="tf-page-link">Siguiente ›</a>{% endif %}</div>
+  </div>
+  <dialog id="tf-detalle" class="tf-dialog" aria-labelledby="tf-detail-title">
+    <h2 id="tf-detail-title">Detalle del componente</h2>
+    <dl>
+      <dt>Código completo</dt><dd data-tf-field="codigo"></dd>
+      <dt>Componente</dt><dd data-tf-field="tipo"></dd>
+      <dt>Modelo</dt><dd data-tf-field="modelo"></dd>
+      <dt>Marca</dt><dd data-tf-field="marca"></dd>
+      <dt>Material</dt><dd data-tf-field="material"></dd>
+      <dt>Versión</dt><dd data-tf-field="version"></dd>
+      <dt>Precio actual</dt><dd data-tf-field="precio"></dd>
+      <dt>Precio anterior</dt><dd data-tf-field="anterior"></dd>
+    </dl>
+    <button type="button" class="tf-primary" id="tf-close">Cerrar</button>
+  </dialog>
+</section>
+<script src="{{url_for('static',filename='fabricacion_tarifario.js',v='8.31')}}"></script>
 {% endblock %}

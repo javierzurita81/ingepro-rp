@@ -1,0 +1,59 @@
+/* INGEPRO RP V8.31 — mismo estilo compacto de Control de Producción. */
+main:has(.tarifario-fab){width:100%!important;max-width:none!important;box-sizing:border-box;margin:12px auto!important;padding:0 8px!important;min-width:0}
+.tarifario-fab{width:100%;max-width:100%;min-width:0;margin:0 auto;color:#25313d;font-size:12px;box-sizing:border-box}
+.tarifario-fab h1{font-size:20px;line-height:1.25;margin:0 0 4px}
+.tarifario-fab .tf-meta{font-size:11px;color:#536576;margin:0 0 8px}
+.tarifario-fab [hidden]{display:none!important}
+.tarifario-fab .tf-search{display:flex;align-items:flex-end;flex-wrap:wrap;gap:6px;margin:0 0 9px}
+.tarifario-fab .tf-search label{display:flex;flex-direction:column;gap:3px;flex:1 1 125px;min-width:90px;font-size:11px;font-weight:600;margin:0}
+.tarifario-fab .tf-search .tf-search-text{flex:2 1 245px;min-width:150px}
+.tarifario-fab .tf-search .tf-filas{flex:0 0 82px;min-width:70px}
+.tarifario-fab input,.tarifario-fab select{width:100%;max-width:100%;min-width:0!important;box-sizing:border-box;height:30px;padding:4px 7px;margin:0;font-size:11px;border:1px solid #bac5cf;border-radius:4px;color:#25313d;background:white;line-height:1.2}
+.tarifario-fab .tf-search-actions{display:flex;align-items:center;gap:7px;font-size:11px}
+.tarifario-fab a{color:#285d89}
+.tarifario-fab button{box-sizing:border-box;font-family:inherit;font-size:11px;line-height:1.15;cursor:pointer}
+.tarifario-fab .tf-primary{background:#344657;color:white;border:1px solid #344657;border-radius:4px;padding:7px 10px;font-weight:700}
+.tarifario-fab .tf-table-wrap{width:100%;max-width:100%;min-width:0;border:1px solid #dce1e7;border-radius:6px;box-sizing:border-box;background:#fff;overflow:hidden}
+.tarifario-fab .tf-table{width:100%!important;max-width:100%!important;min-width:0!important;table-layout:fixed!important;border-collapse:separate;border-spacing:0;border:0;border-radius:0;font-size:12px;line-height:1.2}
+.tarifario-fab .tf-col-codigo{width:25%}
+.tarifario-fab .tf-col-modelo{width:19%}
+.tarifario-fab .tf-col-marca{width:14%}
+.tarifario-fab .tf-col-version{width:6%}
+.tarifario-fab .tf-col-precio{width:13%}
+.tarifario-fab .tf-col-anterior{width:13%}
+.tarifario-fab .tf-col-acciones{width:10%}
+.tarifario-fab .tf-table th,.tarifario-fab .tf-table td{box-sizing:border-box;min-width:0!important;max-width:none;overflow:hidden;vertical-align:middle;padding:4px 7px;border:0;border-bottom:1px solid #e3e7ec;text-align:left;height:31px;white-space:nowrap;font-size:12px}
+.tarifario-fab .tf-table th{background:#263746;color:white;font-size:11px;font-weight:700;height:29px;white-space:normal;overflow-wrap:anywhere}
+.tarifario-fab .tf-table td{background:#fff}
+.tarifario-fab .tf-table tbody tr:nth-child(even) td{background:#f5f7f9}
+.tarifario-fab .tf-table tbody tr:last-child td{border-bottom:0}
+.tarifario-fab .tf-table .tf-num{text-align:right;font-variant-numeric:tabular-nums}
+.tarifario-fab .tf-table .tf-center{text-align:center}
+.tarifario-fab .tf-ellipsis,.tarifario-fab .tf-detail-trigger{display:block;max-width:100%;width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:inherit}
+.tarifario-fab .tf-detail-trigger{background:transparent!important;color:inherit;border:0;border-radius:0;padding:1px 0;font-size:inherit;font-weight:400;text-align:inherit;line-height:1.25;box-shadow:none}
+.tarifario-fab .tf-detail-trigger:hover,.tarifario-fab .tf-detail-trigger:focus-visible{text-decoration:underline;color:#285d89}
+.tarifario-fab .tf-code{font-weight:700}
+.tarifario-fab .tf-price-view.tf-ok{color:#187044;font-weight:700}
+.tarifario-fab .tf-price-view.tf-missing{color:#a32626;font-weight:600}
+.tarifario-fab .tf-old{color:#526475}
+.tarifario-fab .tf-price-form{margin:0}
+.tarifario-fab .tf-price-form input{height:25px;text-align:right;padding:3px 5px;font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
+.tarifario-fab .tf-price-form input::-webkit-inner-spin-button,.tarifario-fab .tf-price-form input::-webkit-outer-spin-button{appearance:none;margin:0}
+.tarifario-fab .tf-edit,.tarifario-fab .tf-save,.tarifario-fab .tf-cancel{height:23px;max-width:100%;background:#edf1f4;border:1px solid #cbd5df;border-radius:4px;color:#304b60;font-weight:700;padding:3px 7px;white-space:nowrap}
+.tarifario-fab .tf-edit:hover{background:#dfe7ee}
+.tarifario-fab .tf-actions{display:flex;align-items:center;justify-content:center;gap:4px}
+.tarifario-fab .tf-save,.tarifario-fab .tf-cancel{width:25px;min-width:0;padding:0;font-size:14px}
+.tarifario-fab .tf-save{background:#287747;color:white;border-color:#287747}
+.tarifario-fab .tf-cancel{background:#edf1f4;color:#394a58}
+.tarifario-fab .tf-empty{text-align:center!important;color:#657384;padding:12px!important;white-space:normal!important}
+.tarifario-fab .tf-pagination{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding:7px 3px;font-size:11px;color:#536576}
+.tarifario-fab .tf-pagination>div{display:flex;align-items:center;gap:9px}
+.tarifario-fab .tf-page-link{background:#eef2f5;border:1px solid #cbd5df;padding:4px 7px;border-radius:4px;text-decoration:none;color:#304253;font-weight:600}
+.tarifario-fab .tf-dialog{box-sizing:border-box;width:min(580px,94vw);max-width:94vw;max-height:88vh;padding:16px;border:1px solid #bac5cf;border-radius:7px;color:#25313d;background:white}
+.tarifario-fab .tf-dialog::backdrop{background:rgba(27,40,54,.45)}
+.tarifario-fab .tf-dialog h2{font-size:16px;margin:0 0 12px}
+.tarifario-fab .tf-dialog dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:7px 12px;margin:0 0 15px}
+.tarifario-fab .tf-dialog dt{font-weight:700;color:#536576}
+.tarifario-fab .tf-dialog dd{margin:0;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:900px){.tarifario-fab .tf-table th,.tarifario-fab .tf-table td{padding:3px 4px;font-size:11px}.tarifario-fab .tf-table th{font-size:10px}.tarifario-fab .tf-edit{padding:3px 4px;font-size:10px}.tarifario-fab .tf-col-codigo{width:23%}.tarifario-fab .tf-col-modelo{width:18%}.tarifario-fab .tf-col-marca{width:13%}.tarifario-fab .tf-col-precio,.tarifario-fab .tf-col-anterior{width:15%}}
+@media(max-width:550px){main:has(.tarifario-fab){padding:0 3px!important}.tarifario-fab h1{font-size:16px}.tarifario-fab .tf-table th,.tarifario-fab .tf-table td{padding:3px 2px;font-size:9px}.tarifario-fab .tf-table th{font-size:9px}.tarifario-fab .tf-edit span{display:none}.tarifario-fab .tf-actions{gap:1px}.tarifario-fab .tf-save,.tarifario-fab .tf-cancel{width:46%;font-size:11px}.tarifario-fab .tf-price-form input{font-size:9px;padding:2px}.tarifario-fab .tf-dialog dl{grid-template-columns:85px minmax(0,1fr)}}

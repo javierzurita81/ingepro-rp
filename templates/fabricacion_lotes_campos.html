@@ -1,0 +1,6 @@
+<div class="fp-lot-inputs" data-lot-rows>
+  {% for i in range(3) %}
+  <label class="fp-lot-qty">Lote {{'%03d'|format(i+1)}}<input type="number" name="lote_cantidad" min="1" max="1000000" placeholder="Cantidad" inputmode="numeric"></label>
+  {% endfor %}
+</div>
+<div class="fp-inline"><button type="button" data-add-lot>+ Agregar otro lote</button><span class="fp-preview" data-lot-summary aria-live="polite"></span></div>

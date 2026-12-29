@@ -1,0 +1,138 @@
+{% extends 'base.html' %}
+{% block c %}
+<link rel="stylesheet" href="{{url_for('static',filename='fabricacion_produccion.css')}}">
+{% macro csrf_field() %}<input type="hidden" name="csrf" value="{{csrf}}">{% endmacro %}
+{% macro etapa(p, datos, ambito, lote_id=none, bloqueado=false) %}
+{% set r=datos.get(p.id,{}) %}
+{% set e=r.get('estado','Pendiente') %}
+<div {% if lote_id %}id="lote-{{lote_id}}-paso-{{p.id}}"{% endif %} class="fp-step fp-{{ {'Pendiente':'pending','En ejecución':'running','Terminado':'done','No aplica':'na'}[e] }}">
+  <b>{{p.nombre}}</b><span class="fp-state">{{e}}</span>
+  {% if r %}<small>{{r.usuario}} · {{r.fecha}}</small>{% endif %}
+  {% if not bloqueado and e in ['Pendiente','En ejecución'] %}
+  <form method="post" class="fp-step-actions">
+    {{csrf_field()}}<input type="hidden" name="ambito" value="{{ambito}}"><input type="hidden" name="paso" value="{{p.id}}"><input type="hidden" name="anterior" value="{{e}}">
+    {% if lote_id %}<input type="hidden" name="lote_id" value="{{lote_id}}">{% endif %}
+    {% if e=='Pendiente' %}<button name="accion" value="iniciar" type="submit" title="Iniciar esta etapa">Iniciar</button>{% endif %}
+    <button name="accion" value="terminar" class="fp-check" type="submit" title="Marcar etapa terminada">✓ Terminar</button>
+    {% if e=='Pendiente' and p.opcional %}<button name="accion" value="no_aplica" type="submit" title="Omitir etapa opcional">N/A</button>{% endif %}
+  </form>
+  {% endif %}
+</div>
+{% endmacro %}
+<div class="fp">
+  <div class="fp-head"><div><h1>CONTROL DE PRODUCCIÓN FABRICACIÓN</h1>{% if c is not defined %}<p>Seguimiento de fabricación por orden de compra, contrato o stock.</p>{% endif %}</div>
+    <div class="fp-inline">{% if c is defined %}<a class="fp-link" href="{{url_for('fab_produccion_lista')}}">Volver al listado</a>{% endif %}{% if admin %}<a class="fp-link" href="{{url_for('fab_procedimientos')}}">Maestro de procedimientos</a><a class="fp-link" href="{{url_for('fab_produccion_nueva')}}">+ Nueva fabricación</a>{% endif %}</div>
+  </div>
+  {% if c is not defined %}
+  <section class="fp-card">
+    <form method="get" class="fp-inline fp-filters">
+      <input name="buscar" value="{{buscar}}" placeholder="Buscar fabricación, OTF, componente, cliente, motivo" aria-label="Buscar">
+      <select name="estado" aria-label="Estado"><option value="">Todas las condiciones</option>{% for s in ['En producción','Terminada','Despachada','Entregada','Ingresada a stock'] %}<option {% if filtro==s %}selected{% endif %}>{{s}}</option>{% endfor %}</select>
+      <button type="submit" class="fp-primary">Filtrar</button><a href="{{url_for('fab_produccion_lista')}}">Limpiar</a>
+    </form>
+    <div class="fp-scroll">
+      <table class="fp-table">
+        <thead><tr><th>Fabricación</th><th>Componente</th><th>Motivo / referencia</th><th>Total</th><th>Distribuidas</th><th>Terminadas</th><th>Despachadas</th><th>Entregadas / stock</th><th>Condición</th><th></th></tr></thead>
+        <tbody>{% for r in filas %}
+        <tr><td><strong>{{r.c.numero}}</strong><small>{{r.o.numero if r.o else 'Sin OTF'}} · {{r.c.cliente or '—'}}</small></td><td>{{r.c.codigo}}<small>{{r.c.descripcion}}</small></td><td>{{r.c.motivo}}<small>{{r.c.referencia or '—'}}</small></td><td>{{r.c.cantidad}}</td><td>{{r.d.distribuidas}}</td>
+          <td>{{r.d.fabricadas}}</td><td>{{r.d.despachadas}}</td><td>{{r.d.ingresadas if r.c.motivo=='Stock' else r.d.entregadas}}</td><td>{{r.estado}}</td>
+          <td><a class="fp-link" href="{{url_for('fab_produccion_ver',ident=r.c.id)}}">Ver control</a></td></tr>
+        {% else %}<tr><td colspan="10" class="fp-muted">No hay fabricaciones disponibles para este filtro.{% if admin %} Use Nueva fabricación para ingresar un componente del maestro.{% endif %}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </section>
+  {% else %}
+  <div class="fp-title">{{c.numero}} · {{c.codigo}} · {{c.cantidad}} UNIDADES</div>
+  <div class="fp-meta"><b>{{c.descripcion}}</b><span>Motivo: {{c.motivo}} · Referencia: {{c.referencia or '—'}} · Cliente: {{c.cliente or '—'}}</span>{% if o %}<a href="{{url_for('fab_otf_ver',ident=o.id)}}">{{o.numero}} / {{o.estado}}</a>{% endif %}</div>
+  <div class="fp-kpis">
+    {% for title,value in [('Solicitadas',c.cantidad),('Sin distribuir',c.cantidad-d.distribuidas),('Terminadas sin liberar',d.listas),('Terminadas',d.fabricadas),('Ingresadas a stock',d.ingresadas) if c.motivo=='Stock' else ('Entregadas',d.entregadas)] %}
+      <div><small>{{title}}</small><b>{{value}}</b></div>
+    {% endfor %}
+  </div>
+  <div class="fp-meta"><span>Procedimiento: {{c.tipo}} · Rev. {{'%02d'|format(c.revision)}} · Plano: {{c.plano or '—'}}</span><span>{{'Con planificación OTF' if c.usa_plan else 'Control directo por lotes'}}</span></div>
+  {% if c.usa_plan and o.estado in ['OTF creada','En planificación'] %}<p class="fp-notice">Puede completar los procesos generales ahora. Los pasos por lote se habilitan al finalizar la <a href="{{url_for('fab_otf_ver',ident=o.id)}}">planificación OTF</a>.</p>{% endif %}
+  {% if c.usa_plan and d.fabricadas==c.cantidad and o.estado=='En ejecución' %}<p class="fp-notice">Todos los lotes están terminados. Para cerrar la OTF, finalice también las actividades pendientes de su planificación.</p>{% endif %}
+  <section class="fp-card">
+    <div class="fp-subtitle"><h2>Procesos generales</h2><span>Material habilitado: <b>{{c.material}} / {{c.cantidad}}</b> un. · Asignado a lotes: {{d.asignadas}}</span></div>
+    <div class="fp-steps">
+      {% for p in generales %}
+      {% if p.clave=='RECEPCION DE MATERIAL' %}
+      {% set e=gen.get(p.id,{}) %}
+      <div class="fp-step fp-{{'done' if c.material==c.cantidad else 'running' if c.material else 'pending'}}">
+        <b>{{p.nombre}}</b><span class="fp-state">{{c.material}} / {{c.cantidad}} unidades cubiertas</span>
+        {% if e %}<small>{{e.usuario}} · {{e.fecha}} · {{e.nota}}</small>{% endif %}
+        {% if c.material<c.cantidad and habilita_general[p.id] %}
+        <form method="post" class="fp-material">{{csrf_field()}}<input type="hidden" name="accion" value="material"><input type="hidden" name="material_anterior" value="{{c.material}}">
+          <label>Unidades que permite fabricar<input type="number" name="cantidad_material" min="1" max="{{c.cantidad-c.material}}" required></label>
+          <label>Ref. recepción / stock<input name="referencia" maxlength="250" required placeholder="Certificado, guía o stock"></label>
+          <button class="fp-check">+ Registrar material</button>
+        </form>
+        {% endif %}
+      </div>
+      {% else %}{{etapa(p,gen,'general',none,not habilita_general[p.id])}}{% endif %}
+      {% endfor %}
+    </div>
+    <p class="fp-muted">Registre las unidades que se pueden fabricar con el material recibido o asignado de stock (no kilos). Se valida la cobertura antes de comenzar cada lote.</p>
+  </section>
+  {% if admin and d.distribuidas<c.cantidad %}
+  <section class="fp-card">
+    <h2>Agregar lotes · saldo {{c.cantidad-d.distribuidas}} unidades</h2>
+    <form method="post" class="fp-edit" data-lot-form data-max="{{c.cantidad-d.distribuidas}}" data-start="{{d.filas|length+1}}">
+      {{csrf_field()}}<input type="hidden" name="accion" value="agregar_lotes"><input type="hidden" name="saldo" value="{{c.cantidad-d.distribuidas}}">
+      {% include 'fabricacion_lotes_campos.html' %}
+      <button class="fp-primary">Guardar nuevos lotes</button>
+    </form>
+  </section>
+  {% endif %}
+  <div class="fp-subtitle"><h2>Lotes de fabricación ({{d.filas|length}})</h2><div class="fp-legend"><span class="fp-dot fp-pending">Pendiente</span><span class="fp-dot fp-running">En ejecución</span><span class="fp-dot fp-done">Terminado</span><span class="fp-dot fp-na">No aplica</span></div></div>
+  <div class="fp-card fp-scroll fp-matrix-wrap">
+    <table class="fp-matrix">
+      <thead><tr><th>Lote</th><th>Un.</th>{% for p in pasos %}<th title="{{p.nombre}}">{{p.nombre}}</th>{% endfor %}<th>Condición</th></tr></thead>
+      <tbody>{% for r in d.filas %}<tr><td><a href="#lote-{{r.l.id}}">L-{{'%03d'|format(r.l.numero)}}</a></td><td>{{r.l.cantidad}}</td>
+        {% for p in pasos %}{% set e=r.estados.get(p.id,{}).get('estado','Pendiente') %}
+        <td><a class="fp-cell fp-{{ {'Pendiente':'pending','En ejecución':'running','Terminado':'done','No aplica':'na'}[e] }}" href="#lote-{{r.l.id}}-paso-{{p.id}}" title="{{p.nombre}}: {{e}}" aria-label="{{p.nombre}}: {{e}}">{{ {'Pendiente':'—','En ejecución':'◷','Terminado':'✓','No aplica':'N/A'}[e] }}</a></td>
+        {% endfor %}<td>{{r.estado}}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% for r in d.filas %}
+  <section class="fp-card fp-lot" id="lote-{{r.l.id}}">
+    <div class="fp-lot-head"><div><b>{{c.numero}}-L{{'%03d'|format(r.l.numero)}}</b> · {{r.l.cantidad}} un.</div><span class="fp-lot-status">{{r.estado}} · {{r.avance}}%</span></div>
+    <div class="fp-progress"><div style="width:{{r.avance}}%"></div></div>
+    <div class="fp-steps">
+      {% for p in pasos %}{{etapa(p,r.estados,'lote',r.l.id,not habilita_lotes[r.l.id][p.id])}}{% endfor %}
+    </div>
+    {% if r.l.stock_fecha %}<div class="fp-meta">Ingreso a stock: {{r.l.stock_fecha}} · Ref. {{r.l.stock_ref}}</div>{% endif %}{% if r.l.despacho %}<div class="fp-meta"><span>Guía: <b>{{r.l.guia}}</b> · Despacho: {{r.l.despacho.strftime('%d-%m-%Y')}}</span>{% if r.l.recepcion %}<span>Entrega: {{r.l.recepcion.strftime('%d-%m-%Y')}} · Receptor: {{r.l.receptor}}</span>{% endif %}</div>{% endif %}
+  </section>
+  {% endfor %}
+  <section class="fp-card">
+    <h2>{{'Ingreso a stock por lote' if c.motivo=='Stock' else 'Despachos y entregas parciales'}}</h2>
+    <div class="fp-edit-grid">
+      {% if admin and c.motivo=='Stock' %}
+      <form class="fp-delivery" method="post">{{csrf_field()}}<input type="hidden" name="accion" value="stock"><h3>Confirmar ingreso a stock</h3>
+        {% for r in d.filas if r.estado=='Terminado' %}<label class="fp-toggle"><input type="checkbox" name="lotes" value="{{r.l.id}}"> L-{{'%03d'|format(r.l.numero)}} · {{r.l.cantidad}} un.</label>{% else %}<p class="fp-muted">No hay lotes pendientes de ingreso a stock.</p>{% endfor %}
+        {% if d.listas %}<label>Referencia interna<input name="referencia" required maxlength="180"></label><label>Fecha<input name="fecha" type="date" min="{{c.fecha}}" max="{{hoy}}" value="{{hoy}}" required></label><button class="fp-primary">Confirmar ingreso a stock</button>{% endif %}
+      </form>
+      {% elif admin %}
+      <form class="fp-delivery" method="post">
+        {{csrf_field()}}<input type="hidden" name="accion" value="despachar">
+        <h3>Registrar guía de despacho</h3>
+        {% for r in d.filas if r.estado=='Terminado' %}<label class="fp-toggle"><input type="checkbox" name="lotes" value="{{r.l.id}}"> L-{{'%03d'|format(r.l.numero)}} · {{r.l.cantidad}} un.</label>{% else %}<p class="fp-muted">No hay lotes listos para despachar.</p>{% endfor %}
+        {% if d.listas %}<label>Nº guía de despacho<input name="guia" required maxlength="180"></label><label>Fecha<input name="fecha" type="date" min="{{c.fecha}}" max="{{hoy}}" value="{{hoy}}" required></label><button class="fp-primary">Confirmar despacho</button>{% endif %}
+      </form>
+      <form class="fp-delivery" method="post">
+        {{csrf_field()}}<input type="hidden" name="accion" value="recibir"><h3>Confirmar entrega al cliente</h3>
+        {% for r in d.filas if r.estado=='Despachado' %}<label class="fp-toggle"><input type="checkbox" name="lotes" value="{{r.l.id}}"> L-{{'%03d'|format(r.l.numero)}} · {{r.l.cantidad}} un. · Guía {{r.l.guia}}</label>{% else %}<p class="fp-muted">No hay lotes pendientes de recepción.</p>{% endfor %}
+        {% if d.despachadas>d.entregadas %}<label>Receptor<input name="receptor" maxlength="140" required></label><label>Fecha<input name="fecha" type="date" min="{{c.fecha}}" max="{{hoy}}" value="{{hoy}}" required></label><button class="fp-primary">Confirmar entrega</button>{% endif %}
+      </form>
+      {% endif %}
+    </div>
+    <div class="fp-scroll"><table class="fp-table">
+      <thead><tr><th>Lote</th><th>Cantidad</th><th>Condición</th>{% if c.motivo=='Stock' %}<th>Referencia interna</th><th>Fecha ingreso</th>{% else %}<th>Guía</th><th>Despacho</th><th>Entrega</th><th>Receptor</th>{% endif %}</tr></thead>
+      <tbody>{% for r in d.filas %}<tr><td>L-{{'%03d'|format(r.l.numero)}}</td><td>{{r.l.cantidad}}</td><td>{{r.estado}}</td>{% if c.motivo=='Stock' %}<td>{{r.l.stock_ref or '—'}}</td><td>{{r.l.stock_fecha or '—'}}</td>{% else %}<td>{{r.l.guia or '—'}}</td><td>{{r.l.despacho or '—'}}</td><td>{{r.l.recepcion or '—'}}</td><td>{{r.l.receptor or '—'}}</td>{% endif %}</tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  <section class="fp-card"><details><summary>Historial de avances ({{historial|length}} registros)</summary><div class="fp-scroll"><table class="fp-table"><thead><tr><th>Fecha Chile</th><th>Responsable</th><th>Registro</th></tr></thead><tbody>{% for h in historial %}<tr><td>{{local(h.fecha)}}</td><td>{{h.usuario}}</td><td>{{h.detalle}}</td></tr>{% endfor %}</tbody></table></div></details></section>
+  {% endif %}
+</div>
+<script src="{{url_for('static',filename='fabricacion_lotes.js')}}"></script>
+{% endblock %}

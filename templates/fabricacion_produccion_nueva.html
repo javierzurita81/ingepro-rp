@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% block c %}
+<link rel="stylesheet" href="{{url_for('static',filename='fabricacion_produccion.css')}}">
+<div class="fp">
+  <div class="fp-head"><div><h1>Nueva fabricación</h1><p>Seleccione el componente existente, el motivo y la distribución de producción.</p></div><a class="fp-link" href="{{url_for('fab_produccion_lista')}}">Volver al control</a></div>
+  {% if not o %}
+  <section class="fp-card">
+    <form method="get" class="fp-inline fp-filters">
+      <label for="componente_id">Componente desde el maestro</label><select id="componente_id" name="componente_id" required><option value="">Seleccionar componente</option>{% for item in componentes %}<option value="{{item.id}}" {% if r and r.id==item.id %}selected{% endif %}>{{item.descripcion}}</option>{% endfor %}</select><button class="fp-primary">Seleccionar</button>
+    </form>
+  </section>
+  {% endif %}
+  {% if r %}
+    <section class="fp-card"><div class="fp-title">{{codigo}} · {{tipo.nombre}}</div><p>{{descripcion}} · Nº plano: <b>{{plano or 'Sin número registrado'}}</b>{% if o %} · {{o.numero}}{% endif %}</p>
+    {% if not revision %}
+      <p class="fp-notice">Antes de ingresar una fabricación, cree y guarde el procedimiento general de <b>{{tipo.nombre}}</b>.</p><a class="fp-link" href="{{url_for('fab_procedimientos',tipo_id=tipo.id)}}">Crear procedimiento</a>
+    {% else %}
+    <form method="post" class="fp-edit" data-lot-form data-max="{{o.cantidad if o else 0}}" data-start="1">
+      <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="componente_id" value="{{r.id}}"><input type="hidden" name="revision" value="{{revision}}">
+      <div class="fp-edit-grid">
+        <label>Motivo<select name="motivo" id="fp-motivo" required><option value="">Seleccione</option>{% for m in ['Orden de compra','Contrato','Stock'] if not o or m!='Stock' %}<option {% if o and m=='Orden de compra' %}selected{% endif %}>{{m}}</option>{% endfor %}</select></label>
+        <label>Referencia OC / contrato / stock<input name="referencia" id="fp-ref" maxlength="180" value="{{o.cot.oc or '' if o else ''}}" placeholder="Nº de OC, contrato o referencia interna"></label>
+        <label>Cliente (si corresponde)<input name="cliente" maxlength="120" value="{{o.cot.cliente if o else ''}}" {% if o %}readonly{% endif %}></label>
+        <label>Cantidad total a fabricar<input type="number" name="cantidad" min="1" max="1000000" required {% if o %}value="{{o.cantidad}}" readonly{% endif %}></label>
+      </div>
+      <h2>Distribución de lotes</h2><p class="fp-muted">Ingrese la cantidad de cada lote. Puede dejar saldo sin distribuir y añadir nuevos lotes posteriormente.</p>
+      {% include 'fabricacion_lotes_campos.html' %}
+      {% if o %}
+        {% if o.procesos or o.estado in ['Planificada','En ejecución'] %}<input type="hidden" name="plan" value="1"><p class="fp-muted">La planificación OTF existente se conserva.</p>
+        {% else %}<label class="fp-toggle"><input type="checkbox" name="plan" value="1" checked> Usar planificación OTF antes de iniciar los lotes</label>{% endif %}
+      {% endif %}
+      <details><summary>Revisar o ajustar procedimiento {{tipo.nombre}} · REV. {{'%02d'|format(revision)}}</summary>{% include 'fabricacion_procedimientos_campos.html' %}</details>
+      <button type="submit" class="fp-primary">Crear fabricación</button>
+    </form>
+    {% endif %}
+    </section>
+  {% endif %}
+</div>
+<script src="{{url_for('static',filename='fabricacion_lotes.js')}}"></script>
+<script>(function(){const m=document.querySelector('#fp-motivo'),r=document.querySelector('#fp-ref');if(!m||!r)return;function sync(){r.required=m.value==='Orden de compra'||m.value==='Contrato';}m.addEventListener('change',sync);sync();})();</script>
+<script src="{{url_for('static',filename='fabricacion_procedimientos.js')}}"></script>
+{% endblock %}

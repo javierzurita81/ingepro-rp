@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% block c %}
+<link rel="stylesheet" href="{{url_for('static',filename='fabricacion_produccion.css')}}">
+<div class="fp">
+  <div class="fp-head"><div><h1>Maestro de procedimientos de fabricación</h1><p>Defina la secuencia general por tipo de componente del maestro existente.</p></div><a class="fp-link" href="{{url_for('fab_produccion_lista')}}">Control de Producción Fabricación</a></div>
+  {% if not tipo %}
+  <section class="fp-card"><p>No hay tipos de componente disponibles. Primero registre los tipos en el maestro de fabricación.</p><a class="fp-link" href="{{url_for('fabricacion_maestro')}}">Maestro de fabricación</a></section>
+  {% else %}
+  <section class="fp-card">
+    <form method="get" class="fp-inline">
+      <label for="tipo_id">Tipo de componente</label><select id="tipo_id" name="tipo_id" onchange="this.form.submit()">{% for t in tipos %}<option value="{{t.id}}" {% if t.id==tipo.id %}selected{% endif %}>{{t.nombre}}</option>{% endfor %}</select><button>Consultar</button>
+    </form>
+    <div class="fp-title">{{tipo.nombre}} · Procedimiento PF-{{tipo.id}} · REV. {{'%02d'|format(revision)}}</div>
+    {% if revision==0 %}<p class="fp-muted">Propuesta inicial. Revise las operaciones y guarde para crear la primera revisión.</p>{% endif %}
+    <form method="post" class="fp-edit">
+      <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="tipo_id" value="{{tipo.id}}"><input type="hidden" name="revision" value="{{revision}}">
+      {% include 'fabricacion_procedimientos_campos.html' %}
+      <button class="fp-primary" type="submit">Guardar nueva revisión</button>
+    </form>
+  </section>
+  <p class="fp-muted">Las modificaciones solo se aplican a controles nuevos. Las fabricaciones existentes conservan la revisión con la que fueron creados.</p>
+  {% endif %}
+</div>
+<script src="{{url_for('static',filename='fabricacion_procedimientos.js')}}"></script>
+{% endblock %}

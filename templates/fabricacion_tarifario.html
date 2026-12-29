@@ -1,13 +1,31 @@
 {% extends 'base.html' %}
 {% block c %}
-<link rel="stylesheet" href="{{url_for('static',filename='fabricacion_tarifario.css',v='8.31')}}">
+{# V8.32: cubrir despliegues en que la ruta anterior aún envía filas y buscar,
+   sin el diccionario filtros. El servidor actualizado sigue siendo preferente. #}
+{% set tf_legacy = filtros is not defined %}
+{% if tf_legacy %}
+  {% set limite = (request.args.get('por_pagina',15)|int(15)) %}
+  {% if limite not in [10,15,25,50] %}{% set limite = 15 %}{% endif %}
+  {% set total = filas|length %}
+  {% set paginas = [1, ((total+limite-1)//limite)]|max %}
+  {% set pagina = [[(request.args.get('pagina',1)|int(1)),1]|max,paginas]|min %}
+  {% set inicio = (pagina-1)*limite %}
+  {% set desde = inicio+1 if total else 0 %}
+  {% set hasta = [total,inicio+limite]|min %}
+  {% set filtros = {'buscar':buscar|default(''), 'tipo':0, 'marca':0, 'estado':'', 'por_pagina':limite, 'pagina':pagina} %}
+  {% set anterior = url_for('fabricacion_tarifario',buscar=filtros.buscar,por_pagina=limite,pagina=pagina-1) if pagina>1 else '' %}
+  {% set siguiente = url_for('fabricacion_tarifario',buscar=filtros.buscar,por_pagina=limite,pagina=pagina+1) if pagina<paginas else '' %}
+  {% set filas = filas[inicio:inicio+limite] %}
+{% endif %}
+<link rel="stylesheet" href="{{url_for('static',filename='fabricacion_tarifario.css',v='8.32')}}">
 {% macro dinero(v) %}{{ '$' ~ '{:,}'.format(v).replace(',', '.') if v is not none else '—' }}{% endmacro %}
 <section class="tarifario-fab">
   <h1>TARIFARIO DE FABRICACIÓN</h1>
   <p class="tf-meta">Ingeniería · Acceso exclusivo de administradores · Precios unitarios netos CLP</p>
+  {% if tf_legacy %}<p class="tf-version-notice" role="status">Actualización parcial: falta la versión nueva de fabricacion.py en la raíz del repositorio. Búsqueda, edición y paginación disponibles; los filtros avanzados se habilitarán al completar el despliegue.</p>{% endif %}
   <form method="get" class="tf-search">
     <label class="tf-search-text">Buscar<input name="buscar" value="{{filtros.buscar}}" placeholder="Código, modelo o marca" aria-label="Buscar código, modelo o marca"></label>
-    <label>Componente<select name="tipo">
+    {% if not tf_legacy %}<label>Componente<select name="tipo">
       <option value="0">Todos</option>{% for t in tipos %}<option value="{{t.id}}" {% if filtros.tipo==t.id %}selected{% endif %}>{{t.nombre}}</option>{% endfor %}
     </select></label>
     <label>Marca<select name="marca">
@@ -16,7 +34,7 @@
     <label>Condición de precio<select name="estado">
       <option value="">Todos</option><option value="con_precio" {% if filtros.estado=='con_precio' %}selected{% endif %}>Con precio</option><option value="sin_precio" {% if filtros.estado=='sin_precio' %}selected{% endif %}>Sin precio</option>
     </select></label>
-    <label class="tf-filas">Filas / pág.<select name="por_pagina">{% for n in [10,15,25,50] %}<option value="{{n}}" {% if filtros.por_pagina==n %}selected{% endif %}>{{n}}</option>{% endfor %}</select></label>
+    {% endif %}<label class="tf-filas">Filas / pág.<select name="por_pagina">{% for n in [10,15,25,50] %}<option value="{{n}}" {% if filtros.por_pagina==n %}selected{% endif %}>{{n}}</option>{% endfor %}</select></label>
     <div class="tf-search-actions"><button type="submit" class="tf-primary">Filtrar</button><a href="{{url_for('fabricacion_tarifario')}}">Limpiar</a></div>
   </form>
   <div class="tf-table-wrap">
@@ -25,7 +43,7 @@
       <thead><tr><th>Código</th><th>Modelo</th><th>Marca</th><th class="tf-center">Ver.</th><th class="tf-num">Precio actual</th><th class="tf-num">Precio anterior</th><th class="tf-center">Editar</th></tr></thead>
       <tbody>
         {% for r in filas %}
-        <tr data-tf-row data-codigo="{{r.codigo}}" data-modelo="{{r.modelo}}" data-marca="{{r.marca}}" data-tipo="{{r.tipo}}" data-material="{{r.material}}" data-version="{{r.version}}" data-precio="{{dinero(r.tarifa.precio) if r.tarifa else 'Sin precio'}}" data-anterior="{{dinero(r.tarifa.anterior) if r.tarifa else '—'}}">
+        <tr data-tf-row data-codigo="{{r.codigo}}" data-modelo="{{r.modelo}}" data-marca="{{r.marca}}" data-tipo="{{r.tipo|default('')}}" data-material="{{r.material|default('')}}" data-version="{{r.version}}" data-precio="{{dinero(r.tarifa.precio) if r.tarifa else 'Sin precio'}}" data-anterior="{{dinero(r.tarifa.anterior) if r.tarifa else '—'}}">
           <td><button type="button" class="tf-detail-trigger tf-code" title="{{r.codigo}}">{{r.codigo}}</button></td>
           <td><button type="button" class="tf-detail-trigger" title="{{r.modelo}}">{{r.modelo}}</button></td>
           <td><button type="button" class="tf-detail-trigger" title="{{r.marca}}">{{r.marca}}</button></td>
@@ -71,5 +89,5 @@
     <button type="button" class="tf-primary" id="tf-close">Cerrar</button>
   </dialog>
 </section>
-<script src="{{url_for('static',filename='fabricacion_tarifario.js',v='8.31')}}"></script>
+<script src="{{url_for('static',filename='fabricacion_tarifario.js',v='8.32')}}"></script>
 {% endblock %}

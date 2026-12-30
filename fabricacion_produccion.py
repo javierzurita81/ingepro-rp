@@ -164,8 +164,10 @@ def instalar(app, db, login_required, usuario_actual, Catalogo, Componente, Plan
         detalle = db.Column(db.Text, nullable=False)
 
     def acceso(admin=False):
+        # El permiso de producción habilita la operación para cualquier perfil.
+        # Las funciones administrativas conservan su condición exclusiva.
         u=usuario_actual()
-        if not u or not (u.es_admin or (not admin and (u.rol or '').strip().casefold()=='supervisor de producción' and u.puede('produccion'))):
+        if not u or not (u.es_admin or (not admin and u.puede('produccion'))):
             abort(403)
         if request.method=='POST':
             token=session.get('fab_prod_csrf')

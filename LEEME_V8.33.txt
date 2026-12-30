@@ -1,0 +1,43 @@
+INGEPRO RP · V8.33 — PERMISOS CONTROL DE PRODUCCIÓN FABRICACIÓN
+Base: V8.32 del ZIP adjunto, commit 9359c72b0827882145783f3eb10943cee3d6301f.
+
+CAUSA:
+Se exigía ser Administrador o Supervisor de Producción para ver y utilizar
+Control de Producción Fabricación. El perfil Usuario no podía ingresar
+aunque tuviera habilitado Control de producción (jefaturas).
+
+CORRECCIÓN:
+El permiso existente Control de producción (jefaturas) habilita el
+listado, detalle y actualización de las etapas por lote, también para
+el perfil Usuario. Los administradores conservan acceso completo.
+El usuario sin ese permiso no podrá acceder ni por URL directa.
+No se otorga acceso adicional a precios, tarifarios ni otros módulos.
+Crear fabricaciones, editar OC/cantidades, agregar lotes, administrar
+procedimientos y registrar despachos/recepciones siguen reservados
+al administrador. Las reglas y el historial de producción no se alteran.
+
+INSTALACIÓN:
+Extraer y subir al repositorio GitHub, en un solo commit:
+  RAÍZ:       fabricacion_produccion.py
+  templates/: base.html
+  RAÍZ:       LEEME_V8.33.txt (informativo)
+Respetar las rutas, sin crear una carpeta V8.33 dentro del repositorio.
+No requiere modificaciones de base de datos ni cambios de estilos.
+Esperar a que Render complete el despliegue de V8.33.
+
+CONFIGURACIÓN:
+Administración > Usuarios > Modificar usuario.
+Conservar el rol actual (por ejemplo Usuario).
+Marcar Control de producción (jefaturas) y guardar.
+Cerrar sesión y volver a ingresar con el usuario afectado.
+Verificar Producción > Control de Producción Fabricación.
+
+VALIDACIÓN LOCAL:
+- Compilación Python satisfactoria.
+- Pruebas aisladas de la lógica real de permisos, condición del menú,
+  acceso GET/POST, CSRF y funciones reservadas al administrador.
+- Se comprobó que las rutas de fabricación, acciones de lote y reglas
+  administrativas permanecen intactas respecto del ZIP recibido.
+- No se realizó una prueba de integración Flask/PostgreSQL ni un
+  despliegue en Render; las dependencias del RP no están instaladas
+  en este entorno. Verificar funcionamiento tras desplegar.
